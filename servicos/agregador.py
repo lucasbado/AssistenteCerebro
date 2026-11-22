@@ -8,6 +8,7 @@ class AgregadorTimeline:
         """
         Busca os eventos brutos da memória episódica.
         """
-        return await self.memoria.obter_contexto_recente(minutos=minutos)
+        return await self.memoria.obter_contexto_recente(minutos=minutos,
+            tipos=('NOTIFICACAO_PRONTA_PARA_ENVIO', 'SISTEMA_COMANDO_PC'))
 
 agregador_timeline = AgregadorTimeline()

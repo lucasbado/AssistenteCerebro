@@ -7,10 +7,11 @@ Cloudflare Workers AI. O usuário escolheu manter os controles em modo limitado.
 
 ## Recuperação sem trocar a memória
 
-O servidor tenta inicializar o banco configurado uma vez. Se o provedor retornar
+O servidor tenta inicializar o banco configurado. Se o provedor retornar
 a recusa explícita `Your account or project has exceeded the quota`, inicia a
-composição de controles. Erros de senha, conexão comum, schema ou migração continuam
-interrompendo o startup; não são escondidos como problema de cota.
+composição de controles. Falhas temporárias de conexão também mantêm os controles
+ativos. Erros de senha, schema ou migração na inicialização continuam interrompendo
+o startup.
 
 Também é possível usar `OLLIE_MODO_LIMITADO=true` no Render. Nesse caso, nem a
 conexão inicial é tentada. Isso permite manter o serviço funcionando sem acordar
@@ -69,18 +70,34 @@ também informa `LIMITADO`. A política de abertura automática exposta ao clien
   registros episódicos. Seus resultados e acontecimentos pessoais continuam
   arquivados. Nenhum registro antigo é apagado por esta alteração.
 
-Esses cortes reduzem consultas e gravações; não garantem que a Neon durma no modo
-completo. Os relógios de lembretes e rotinas ainda precisam de uma revisão de
-agendamento por próximo vencimento para eliminar suas sondagens frequentes.
-No modo limitado, nenhum desses verificadores de banco é executado.
+A revisão de novembro acrescenta agendamento pelo próximo prazo e invalidação
+após commit para agenda, tarefas e rotinas temporais. Sem pendências, esse
+agendador confere alterações externas uma vez por hora. Alterações feitas pela
+API acordam o agendador imediatamente após a transação.
+
+Para reduzir a transferência, a timeline filtra os tipos no SQL e devolve até
+200 eventos. A análise de rotinas usa até 5.000 observações recentes, dentro
+de 21 dias, e reutiliza a análise por seis horas. Aprovações e rejeições são
+aplicadas na leitura atual do catálogo. O catálogo tem cache de até 60 segundos,
+invalidado pelas gravações locais. O orçamento de IA usa SUM/GROUP BY no banco,
+e o contexto textual não baixa embeddings binários.
 
 ## Voltar ao modo completo
 
-Quando o painel da Neon informar a renovação da cota, remova ou desative
-`OLLIE_MODO_LIMITADO`, caso a tenha definido, e reinicie/republique o serviço no
-Render. Se a inicialização do mesmo banco for bem-sucedida, a composição completa
-é iniciada. Não há tentativa periódica de reconexão, mudança automática de plano
-nem promessa de renovação em uma data que o painel ainda não confirmou.
+Com a revisão de novembro, o backend tenta recuperar a persistência automaticamente.
+Após recusa de cota, as tentativas começam em cinco minutos e aumentam até uma
+por hora. Para conexão interrompida, a espera começa em 15 segundos e chega a
+cinco minutos. Quando a inicialização do mesmo banco funciona, os agentes completos
+são retomados. O kernel e os sockets permanecem ativos durante a troca.
+
+`GET /health` informa `recuperacao_banco` com o número de tentativas e o próximo
+horário em UTC. Se `OLLIE_MODO_LIMITADO=true` estiver configurado, a retomada
+automática fica desativada até essa opção ser removida.
+
+O painel de Ollie-Cell-Memory foi conferido em novembro de 2026. O projeto estava
+pausado após consumir 5,51 GB de transferência de uma franquia de 5 GB. O painel
+informava renovação em 1º de dezembro de 2026 às 00:00 UTC. A otimização de consultas
+não altera essa cota já consumida.
 
 O Neon documenta a cota mensal e a suspensão por consumo em
 [planos](https://neon.com/docs/introduction/plans). A documentação sobre

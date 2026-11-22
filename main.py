@@ -42,7 +42,7 @@ from servicos.agente_contexto_sistema import AgenteContextoSistema
 from servicos.pc_control_service import pc_control_service
 from servicos.pc_listener_service import pc_listener_service
 from banco.database import inicializar_banco, async_engine
-from servicos.disponibilidade import modo_forcado, quota_excedida, estado_sistema
+from servicos.disponibilidade import modo_forcado, estado_sistema
 
 # Routers (API)
 from api.eventos import router as eventos_router
@@ -72,26 +72,8 @@ logger = logging.getLogger("Main")
 # 1. GERENCIADOR DE CICLO DE VIDA (LIFESPAN)
 # ==========================================
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    # --- STARTUP ---
-    logger.info("Initializing AssistantCell Ecosystem...")
-    kernel.limpar_listeners() # Evita duplicatas durante recarregamento
-    app.state.modo_limitado = False
-    motivo_limitado = 'configurado' if modo_forcado() else None
-    if not motivo_limitado:
-        try:
-            await inicializar_banco()
-        except Exception as erro:
-            if not quota_excedida(erro):
-                raise
-            motivo_limitado = 'quota_banco_excedida'
-            logger.error('Cota do banco esgotada. Iniciando controles e interpretação sem persistência; memória e rotinas aprendidas pausadas.')
-    if motivo_limitado:
-        from servicos.execucao_limitada import executar_modo_limitado
-        async with executar_modo_limitado(app, motivo_limitado):
-            yield
-        return
-    
+async def executar_modo_completo(app: FastAPI):
+    kernel.limpar_listeners()
     from servicos.memoria_trabalho import RegistroTurnosChat
     turnos_chat = RegistroTurnosChat()
     # Instanciação Única de Agentes
@@ -211,57 +193,76 @@ async def lifespan(app: FastAPI):
                 pacote="sistema.sumarizador"
             ))
 
-    async def loop_relogio_rotinas():
-        """Horários têm um evento próprio; notificações não disparam o relógio."""
-        while True:
-            await kernel.publicar(EventoCanonico(
-                categoria=CategoriaEvento.SISTEMA_COMANDO_INTERNO,
-                origem=OrigemEvento.SISTEMA, pacote="sistema.relogio",
-                payload={"tipo": "TICK_ROTINA"}))
-            await asyncio.sleep(60)
-
-    async def loop_agenda():
-        while True:
-            await kernel.publicar(EventoCanonico(categoria=CategoriaEvento.SISTEMA_COMANDO_INTERNO,
-                origem=OrigemEvento.SISTEMA, pacote='sistema.agenda', payload={'tipo': 'TICK_AGENDA'}))
-            await kernel.publicar(EventoCanonico(categoria=CategoriaEvento.SISTEMA_COMANDO_INTERNO,
-                origem=OrigemEvento.SISTEMA, pacote='sistema.tarefas', payload={'tipo': 'TICK_TAREFAS'}))
-            await asyncio.sleep(30)
-
     async def loop_limpeza_mensagens():
         while True:
             await kernel.publicar(EventoCanonico(categoria=CategoriaEvento.SISTEMA_COMANDO_INTERNO,
                 origem=OrigemEvento.SISTEMA, pacote='sistema.mensagens', payload={'tipo': 'TICK_MENSAGENS'}))
             await asyncio.sleep(3600)
 
-    tasks = [
-        asyncio.create_task(loop_clima()),
-        asyncio.create_task(loop_rotina()),
-        asyncio.create_task(loop_sumarizador()),
-        asyncio.create_task(loop_relogio_rotinas()),
-        asyncio.create_task(loop_agenda()),
-        asyncio.create_task(loop_limpeza_mensagens()),
-        asyncio.create_task(kernel.iniciar()),
-        asyncio.create_task(central_alertas.iniciar_monitor())
-    ]
-    from servicos.queue_worker import queue_worker
-    tasks.append(asyncio.create_task(queue_worker.iniciar()))
-    
-    # 🖥️ LOCAL ONLY: Inicia listener UDP apenas se não estiver no Render / Cloud Linux
-    is_render = os.getenv("RENDER", "False").lower() in ["true", "1", "yes"] or os.name != "nt"
-    
-    if not is_render:
-        tasks.append(asyncio.create_task(pc_listener_service.iniciar()))
+    from servicos.agendador_avisos import AgendadorAvisos
+    avisos = AgendadorAvisos()
+    with avisos.observar(async_engine.sync_engine):
+        tasks = [
+            asyncio.create_task(loop_clima()),
+            asyncio.create_task(loop_rotina()),
+            asyncio.create_task(loop_sumarizador()),
+            asyncio.create_task(avisos.iniciar()),
+            asyncio.create_task(loop_limpeza_mensagens()),
+        ]
+        from servicos.queue_worker import queue_worker
+        tasks.append(asyncio.create_task(queue_worker.iniciar()))
 
-    logger.info("🚀 AI Brain & PC Master Control online!")
-    try:
-        yield
-    finally:
-        for t in tasks: t.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        # 🖥️ LOCAL ONLY: Inicia listener UDP apenas se não estiver no Render / Cloud Linux
+        is_render = os.getenv("RENDER", "False").lower() in ["true", "1", "yes"] or os.name != "nt"
+
         if not is_render:
-            pc_listener_service.parar()
-        pc_control_service.encerrar()
+            tasks.append(asyncio.create_task(pc_listener_service.iniciar()))
+
+        logger.info("🚀 AI Brain & PC Master Control online!")
+        try:
+            yield
+        finally:
+            for t in tasks: t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            if not is_render:
+                pc_listener_service.parar()
+            pc_control_service.encerrar()
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    from api.websocket import central_alertas
+    from servicos.disponibilidade import motivo_indisponibilidade
+    from servicos.execucao_limitada import executar_modo_limitado
+    from servicos.recuperacao_banco import supervisionar_persistencia
+
+    logger.info("Initializing AssistantCell Ecosystem...")
+    kernel.limpar_listeners()
+    app.state.modo_limitado = False
+    app.state.motivo_limitado = None
+    motivo = 'configurado' if modo_forcado() else None
+    if motivo is None:
+        try:
+            async with asyncio.timeout(30):
+                await inicializar_banco()
+        except Exception as erro:
+            motivo = motivo_indisponibilidade(erro)
+            if motivo is None:
+                raise
+            logger.warning('Persistência indisponível (%s). Controles continuam ativos.', motivo)
+
+    def modo_sem_banco(app, motivo):
+        return executar_modo_limitado(app, motivo, gerenciar_tarefas=False)
+
+    tarefas = [asyncio.create_task(kernel.iniciar()), asyncio.create_task(central_alertas.iniciar_monitor())]
+    try:
+        async with supervisionar_persistencia(app, async_engine, inicializar_banco,
+                executar_modo_completo, modo_sem_banco, motivo):
+            yield
+    finally:
+        for tarefa in tarefas:
+            tarefa.cancel()
+        await asyncio.gather(*tarefas, return_exceptions=True)
+        kernel.limpar_listeners()
         await async_engine.dispose()
 
 # ==========================================

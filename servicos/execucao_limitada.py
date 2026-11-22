@@ -7,7 +7,7 @@ from core.tipos import CategoriaEvento
 
 
 @asynccontextmanager
-async def executar_modo_limitado(app, motivo):
+async def executar_modo_limitado(app, motivo, *, gerenciar_tarefas=True):
     from agentes.agente_modo_limitado import AgenteModoLimitado
     from agentes.agente_casa import AgenteCasa
     from agentes.agente_celular import AgenteCelular
@@ -19,6 +19,7 @@ async def executar_modo_limitado(app, motivo):
     from banco.database import async_engine
     app.state.modo_limitado = True
     app.state.motivo_limitado = motivo
+    kernel.limpar_listeners()
     agentes = {
         CategoriaEvento.SISTEMA_COMANDO_USUARIO: AgenteModoLimitado(),
         CategoriaEvento.CASA_ACAO_SOLICITADA: AgenteCasa(),
@@ -30,11 +31,13 @@ async def executar_modo_limitado(app, motivo):
     }
     for categoria, agente in agentes.items():
         kernel.registrar(lambda e, categoria=categoria: e.categoria == categoria, agente.processar)
-    tasks = [asyncio.create_task(kernel.iniciar()), asyncio.create_task(central_alertas.iniciar_monitor())]
+    tasks = ([asyncio.create_task(kernel.iniciar()), asyncio.create_task(central_alertas.iniciar_monitor())]
+             if gerenciar_tarefas else [])
     try:
         yield
     finally:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        await async_engine.dispose()
+        if gerenciar_tarefas:
+            await async_engine.dispose()

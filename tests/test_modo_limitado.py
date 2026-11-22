@@ -91,6 +91,47 @@ def test_modo_forcado_nao_tenta_conectar_e_nem_cria_banco_alternativo(aplicativo
     iniciar.assert_not_awaited()
 
 
+def test_retorno_ao_modo_completo_preserva_socket_pc(aplicativo, monkeypatch):
+    from contextlib import asynccontextmanager
+    import main
+    import servicos.recuperacao_banco as recuperacao
+    from agentes.agente_notificacoes import AgenteNotificacoes
+    from core.tipos import CategoriaEvento
+    from servicos.roteamento_pedidos import responder_pedido
+
+    app, iniciar, kernel, _ = aplicativo
+    iniciar.side_effect = [QuotaBancoError('Your account or project has exceeded the quota.'), None]
+
+    @asynccontextmanager
+    async def completo(app):
+        kernel.limpar_listeners()
+        async def responder(evento):
+            await responder_pedido(evento, 'Persistência recuperada.')
+        kernel.registrar(lambda e: e.categoria == CategoriaEvento.SISTEMA_COMANDO_USUARIO, responder)
+        notificacoes = AgenteNotificacoes()
+        kernel.registrar(lambda e: e.categoria == CategoriaEvento.INTENCAO_NOTIFICACAO, notificacoes.processar)
+        yield
+
+    monkeypatch.setattr(main, 'executar_modo_completo', completo)
+    monkeypatch.setattr(recuperacao, 'espera_recuperacao', lambda *args: .01)
+    with TestClient(app) as client:
+        with client.websocket_connect('/api/v1/ws/alertas?token=token-limitado') as pc:
+            pc.receive_json()
+            pc.send_json({'tipo_ws': 'REGISTRO', 'id': 'PC_MASTER'})
+            assert pc.receive_json()['tipo_ws'] == 'REGISTRO_OK'
+            async def recuperado():
+                async with asyncio.timeout(1):
+                    while app.state.modo_limitado:
+                        await asyncio.sleep(.005)
+            client.portal.call(recuperado)
+            assert client.get('/health').json()['modo'] == 'completo'
+            pc.send_json({'tipo_ws': 'CHAT_MESSAGE', 'texto': 'oi', 'pacote': 'pc.chat', 'correlacao_id': 'apos-retomada'})
+            resposta = pc.receive_json()
+            assert resposta['texto'] == 'Persistência recuperada.'
+            assert resposta['correlacao_id'] == 'apos-retomada'
+    assert iniciar.await_count == 2
+
+
 def test_voz_do_celular_busca_abre_no_pc_e_responde_na_origem(aplicativo, monkeypatch, tmp_path):
     from types import SimpleNamespace
     from unittest.mock import Mock

@@ -1,5 +1,6 @@
 """Estado da persistência por aplicação; nunca troca o banco configurado."""
 import os
+from sqlalchemy.exc import DBAPIError
 
 AVISO_LIMITADO = (
     "Estou em modo limitado porque o banco está indisponível. Posso conversar, configurar despertadores e timers "
@@ -33,8 +34,32 @@ def quota_excedida(erro):
     return False
 
 
+def motivo_indisponibilidade(erro):
+    if quota_excedida(erro):
+        return 'quota_banco_excedida'
+    vistos, pendentes = set(), [erro]
+    while pendentes:
+        atual = pendentes.pop()
+        if id(atual) in vistos:
+            continue
+        vistos.add(id(atual))
+        codigo = str(getattr(atual, 'sqlstate', '') or getattr(atual, 'pgcode', ''))
+        if (isinstance(atual, (ConnectionError, TimeoutError)) or codigo.startswith('08')
+                or codigo in {'57P01', '57P02', '57P03', '53300'}
+                or isinstance(atual, DBAPIError) and atual.connection_invalidated):
+            return 'conexao_banco_indisponivel'
+        for nome in ('orig', '__cause__', '__context__'):
+            causa = getattr(atual, nome, None)
+            if isinstance(causa, BaseException):
+                pendentes.append(causa)
+    return None
+
+
 def estado_sistema(app):
     limitado = modo_limitado(app)
-    return {'modo': 'limitado' if limitado else 'completo',
+    estado = {'modo': 'limitado' if limitado else 'completo',
             'persistencia_disponivel': not limitado,
             'motivo': getattr(app.state, 'motivo_limitado', None) if limitado else None}
+    if limitado and hasattr(app.state, 'recuperacao_banco'):
+        estado['recuperacao_banco'] = dict(app.state.recuperacao_banco)
+    return estado

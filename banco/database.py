@@ -22,7 +22,12 @@ def _criar_motor(url: str):
         if sslmode and sslmode != "disable":
             connect_args["ssl"] = "require" if sslmode in ("require", "prefer", "allow") else sslmode
         parsed = parsed.set(drivername="postgresql+asyncpg", query=query)
-    engine = create_async_engine(parsed, connect_args=connect_args, echo=False)
+    options = {}
+    if parsed.drivername == 'postgresql+asyncpg':
+        connect_args.update(timeout=15, command_timeout=30)
+        # Reutiliza conexões e substitui as encerradas pelo servidor após suspensão.
+        options.update(pool_pre_ping=True, pool_recycle=1800, pool_size=2, max_overflow=3)
+    engine = create_async_engine(parsed, connect_args=connect_args, echo=False, **options)
     if engine.dialect.name == "sqlite":
         from servicos.vector_store import registrar_hooks_conexao
         registrar_hooks_conexao(engine)

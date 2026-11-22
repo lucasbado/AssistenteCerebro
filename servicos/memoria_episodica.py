@@ -62,7 +62,7 @@ class MemoriaEpisodica:
             session.add(registro)
             await session.commit()
 
-    async def obter_contexto_recente(self, minutos: int = 5) -> list[dict]:
+    async def obter_contexto_recente(self, minutos: int = 5, *, tipos=None, limite=200) -> list[dict]:
         """
         Recupera os eventos mais recentes.
         Crucial para injetar no Prompt da LLM e dar "consciência do agora" ao sistema.
@@ -75,8 +75,11 @@ class MemoriaEpisodica:
             stmt = (
                 select(EventoEpisodicoDB)
                 .where(EventoEpisodicoDB.timestamp >= limite_tempo)
-                .order_by(EventoEpisodicoDB.timestamp.asc())
+                .order_by(EventoEpisodicoDB.timestamp.desc(), EventoEpisodicoDB.id.desc())
+                .limit(limite)
             )
+            if tipos:
+                stmt = stmt.where(EventoEpisodicoDB.tipo.in_(tipos))
 
             resultado = await session.execute(stmt)
             eventos_db = resultado.scalars().all()
@@ -90,7 +93,7 @@ class MemoriaEpisodica:
                     "tipo": e.tipo,
                     "dados": e.payload,
                 }
-                for e in eventos_db
+                for e in reversed(eventos_db)
             ]
 
     async def obter_evento_original_por_correlacao(self, correlacao_id: str) -> dict | None:

@@ -1,5 +1,8 @@
 """Descobre padrões a partir de observações datadas, sem usar scores inflados."""
 from collections import Counter, defaultdict
+import asyncio
+from time import monotonic
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, and_, or_
@@ -13,9 +16,13 @@ from servicos.atividade import processo_pc
 class RoutineDiscoveryService:
     MIN_SAMPLES = 5
     MIN_DAYS = 3
+    CACHE_SEGUNDOS = 21600
+    MAX_OBSERVACOES = 5000
 
     def __init__(self):
         self.catalogo = catalogo_rotinas
+        self._cache = None
+        self._lock = asyncio.Lock()
 
     async def _get_existing_routine_names(self):
         return {r["nome"].strip().casefold() for r in await self.catalogo.existentes()}
@@ -23,18 +30,28 @@ class RoutineDiscoveryService:
     async def discover_suggestions(self, min_confidence=0.8):
         if not 0 <= min_confidence <= 1:
             raise ValueError("A confiança deve estar entre 0 e 1.")
-        agora = datetime.now(timezone.utc)
-        async with AsyncSessionLocal() as session:
-            resultado = await session.execute(select(EventoEpisodicoDB).where(
-                EventoEpisodicoDB.timestamp >= agora - timedelta(days=21),
-                EventoEpisodicoDB.timestamp <= agora,
-                or_(and_(EventoEpisodicoDB.tipo.in_(["APP_FOREGROUND", "PC_ACTIVITY"]),
-                         EventoEpisodicoDB.origem.in_(["ANDROID", "PC"])),
-                    and_(EventoEpisodicoDB.tipo == 'SISTEMA_COMANDO_INTERNO', EventoEpisodicoDB.origem == 'USUARIO')),
-            ).order_by(EventoEpisodicoDB.timestamp))
-            observacoes = resultado.scalars().all()
+        chave = (AsyncSessionLocal, min_confidence)
+        async with self._lock:
+            if self._cache and self._cache[0] == chave and monotonic() - self._cache[1] < self.CACHE_SEGUNDOS:
+                sugestoes = deepcopy(self._cache[2])
+            else:
+                agora = datetime.now(timezone.utc)
+                async with AsyncSessionLocal() as session:
+                    resultado = await session.execute(select(
+                        EventoEpisodicoDB.timestamp, EventoEpisodicoDB.tipo, EventoEpisodicoDB.origem,
+                        EventoEpisodicoDB.payload,
+                    ).where(
+                        EventoEpisodicoDB.timestamp >= agora - timedelta(days=21),
+                        EventoEpisodicoDB.timestamp <= agora,
+                        or_(and_(EventoEpisodicoDB.tipo.in_(["APP_FOREGROUND", "PC_ACTIVITY"]),
+                                 EventoEpisodicoDB.origem.in_(["ANDROID", "PC"])),
+                            and_(EventoEpisodicoDB.tipo == 'SISTEMA_COMANDO_INTERNO', EventoEpisodicoDB.origem == 'USUARIO')),
+                    ).order_by(EventoEpisodicoDB.timestamp.desc()).limit(self.MAX_OBSERVACOES))
+                    observacoes = resultado.all()
+                sugestoes = self.analisar(observacoes, min_confidence, agora)
+                self._cache = chave, monotonic(), deepcopy(sugestoes)
         existentes = await self._get_existing_routine_names()
-        return [s for s in self.analisar(observacoes, min_confidence, agora)
+        return [s for s in sugestoes
                 if s["conteudo"]["nome"].strip().casefold() not in existentes]
 
     def analisar(self, observacoes, min_confidence=0.8, agora=None):

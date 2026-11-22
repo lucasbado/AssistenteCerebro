@@ -4,6 +4,7 @@ from copy import deepcopy
 import json
 import hashlib
 import uuid
+from time import monotonic
 from datetime import datetime
 from pathlib import Path
 from sqlalchemy import select
@@ -20,6 +21,7 @@ class CatalogoRotinas:
         self.caminhos = caminhos if caminhos is not None else {
             "ativas": ACTIVE_PATH, "descobertas": DISCOVERED_PATH, "rejeitadas": REJECTED_PATH}
         self._lock = asyncio.Lock()
+        self._leituras = {}
 
     def _importar(self):
         snapshot = json.loads(self.snapshot.read_text(encoding="utf-8")) if self.snapshot and self.snapshot.exists() else None
@@ -49,13 +51,20 @@ class CatalogoRotinas:
                         if alterar:
                             registro.dados = dados
                             registro.versao += 1
-                        return resultado
+                    self._leituras.clear()
+                    return resultado
                 except IntegrityError:
                     if tentativa:
                         raise
 
     async def listar(self, estado):
-        return (await self._transacao())[estado]
+        chave = (AsyncSessionLocal, estado)
+        anterior = self._leituras.get(chave)
+        if anterior and monotonic() - anterior[0] < 60:
+            return deepcopy(anterior[1])
+        dados = (await self._transacao())[estado]
+        self._leituras[chave] = (monotonic(), deepcopy(dados))
+        return dados
 
     async def existentes(self):
         dados = await self._transacao()

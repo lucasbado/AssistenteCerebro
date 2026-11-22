@@ -37,14 +37,15 @@ class ContextBuilder:
         fatos_relevantes = []
         async with AsyncSessionLocal() as session:
             termos = list(dict.fromkeys(re.findall(r"\w{3,}", query.lower())))[:12]
-            stmt = select(FactDB).where(FactDB.user_id == user_id)
+            # Embeddings binários não fazem parte do prompt.
+            stmt = select(FactDB.text).where(FactDB.user_id == user_id)
             if termos:
                 condicoes = [FactDB.text.ilike(f"%{termo}%", escape="\\") for termo in termos]
                 stmt = stmt.where(or_(*condicoes)).order_by(sum(case((c, 1), else_=0) for c in condicoes).desc())
             stmt = stmt.order_by(FactDB.importance.desc()).limit(5)
             result = await session.execute(stmt)
             facts_db = result.scalars().all()
-            fatos_relevantes = [f"- {f.text}" for f in facts_db]
+            fatos_relevantes = [f"- {texto}" for texto in facts_db]
 
         fatos_str = "\n".join(fatos_relevantes) if fatos_relevantes else "Nenhum fato relevante indexado."
 

@@ -5,7 +5,7 @@ import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import select, update, delete
+from sqlalchemy import select, update, delete, func, case, and_
 from banco.database import AsyncSessionLocal
 from banco.models import ControleIADB, UsoIADB
 
@@ -58,10 +58,14 @@ class ConsumoIA:
             bloqueado = controle.dados.get(provider + ':' + modelo, 0)
             if bloqueado > agora.timestamp(): raise LimiteIA('Modelo em espera após limite do provedor.')
             await s.execute(delete(UsoIADB).where(UsoIADB.criado_em < agora - timedelta(days=30)))
-            itens = (await s.execute(select(UsoIADB).where(UsoIADB.provider == provider, UsoIADB.criado_em > agora - timedelta(hours=24)))).scalars().all()
-            total = sum(i.entrada + i.saida for i in itens)
-            auto = sum(i.entrada + i.saida for i in itens if not i.solicitado)
-            hora = sum(i.entrada + i.saida for i in itens if not i.solicitado and utc(i.criado_em) > agora - timedelta(hours=1))
+            tokens = UsoIADB.entrada + UsoIADB.saida
+            automatico = UsoIADB.solicitado == 0
+            total, auto, hora = (await s.execute(select(
+                func.coalesce(func.sum(tokens), 0),
+                func.coalesce(func.sum(case((automatico, tokens), else_=0)), 0),
+                func.coalesce(func.sum(case((and_(automatico, UsoIADB.criado_em > agora - timedelta(hours=1)),
+                                            tokens), else_=0)), 0),
+            ).where(UsoIADB.provider == provider, UsoIADB.criado_em > agora - timedelta(hours=24)))).one()
             limites = self.limites()
             if provider == 'cloudflare':
                 # Teto conservador próprio, não equivale ao saldo de neurons da conta.
@@ -106,19 +110,18 @@ class ConsumoIA:
     async def resumo(self):
         agora = datetime.now(timezone.utc)
         async with AsyncSessionLocal() as s:
-            itens = (await s.execute(select(UsoIADB).where(UsoIADB.criado_em > agora - timedelta(hours=24)))).scalars().all()
-        grupos = {}
-        for i in itens:
-            chave = (i.provider, i.modelo, i.funcao, bool(i.solicitado))
-            g = grupos.setdefault(chave, dict(provider=i.provider, modelo=i.modelo, funcao=i.funcao, solicitado=bool(i.solicitado), tokens=0, chamadas=0, estimativas=0))
-            g['tokens'] += i.entrada + i.saida
-            g['chamadas'] += 1
-            g['estimativas'] += i.estimado
-        groq = [i for i in itens if i.provider == 'groq']
-        total = sum(i.entrada + i.saida for i in groq)
+            itens = (await s.execute(select(
+                UsoIADB.provider, UsoIADB.modelo, UsoIADB.funcao, UsoIADB.solicitado,
+                func.sum(UsoIADB.entrada + UsoIADB.saida).label('tokens'),
+                func.count().label('chamadas'), func.sum(UsoIADB.estimado).label('estimativas'),
+            ).where(UsoIADB.criado_em > agora - timedelta(hours=24))
+             .group_by(UsoIADB.provider, UsoIADB.modelo, UsoIADB.funcao, UsoIADB.solicitado))).mappings().all()
+        grupos = [{**item, 'solicitado': bool(item['solicitado'])} for item in itens]
+        groq = [i for i in grupos if i['provider'] == 'groq']
+        total = sum(i['tokens'] for i in groq)
         return dict(janela='ultimas_24h', limites=self.limites(), tokens_groq=total,
-            tokens_automaticos=sum(i.entrada + i.saida for i in groq if not i.solicitado),
-            restante_groq=max(0, self.limites()['total_24h'] - total), por_funcao=list(grupos.values()))
+            tokens_automaticos=sum(i['tokens'] for i in groq if not i['solicitado']),
+            restante_groq=max(0, self.limites()['total_24h'] - total), por_funcao=grupos)
 
 
 consumo_ia = ConsumoIA()
