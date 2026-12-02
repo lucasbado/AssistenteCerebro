@@ -67,7 +67,7 @@ function readNamedFile(original: string, execute: Execute, context?: FileReading
   return execute('ordem_desktop', order).then(readReply);
 }
 
-/** Returns null synchronously for conversation, other devices and compound orders. */
+/** Returns null synchronously for conversation and other devices. */
 export function localDesktopRequest(input: string, execute: Execute, now = new Date(), offline = false, fileContext?: FileReadingContext): Promise<string> | null {
   const text = input.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
     .replace(/[.!?]+$/, '').replace(/^(?:ei\s+)?ollie[, ]+/, '').replace(/^por favor[, ]+/, '')
@@ -75,6 +75,11 @@ export function localDesktopRequest(input: string, execute: Execute, now = new D
   const original = input.trim().replace(/[.!?]+$/, '').replace(/^(?:ei\s+)?ollie[, ]+/i, '')
     .replace(/^por favor[, ]+/i, '').replace(/[, ]+por favor$/i, '')
     .replace(/ (?:no|pelo) (?:meu )?(?:pc|computador|desktop)$/i, '').trim();
+  const visualSteps = original.split(/\s+e depois\s+/i);
+  if (visualSteps.length >= 2 && visualSteps.length <= 3 && visualSteps.every(step =>
+    /^(?:(?:clique no bot[aã]o|selecione a aba) .+ (?:da|do|na) janela .+|(?:liste|mostre) os controles da janela .+)$/i.test(step)
+    && !/\b(?:celular|telefone|android)\b/i.test(step)))
+    return execute('tarefa_visual', JSON.stringify({ passos: visualSteps })).then(readReply);
   if (/^(?:oi|ola|bom dia|boa tarde|boa noite)$/.test(text))
     return Promise.resolve(text === 'bom dia' ? 'Bom dia! O que vamos fazer?' :
       text === 'boa noite' ? 'Boa noite! Em que posso ajudar?' :

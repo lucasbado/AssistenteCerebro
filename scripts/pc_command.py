@@ -8,6 +8,9 @@ from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 def executar(comando, parametro, service=None):
+    if comando == 'tarefa_visual':
+        from servicos.tarefa_visual import executar as executar_tarefa_visual
+        return executar_tarefa_visual(json.loads(parametro))
     if comando == 'secretaria_chamada':
         from servicos.secretaria.controle import executar as executar_secretaria
         return executar_secretaria(json.loads(parametro))

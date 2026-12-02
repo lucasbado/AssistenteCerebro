@@ -66,3 +66,14 @@ test('leitura usa o arquivo real por nome e mantém a referência em pedidos seg
   await ask('Leia o arquivo Carta');
   assert.deepEqual(calls.pop(), ['ordem_desktop','leia o arquivo “Carta”']);
 });
+
+test('tarefa visual envia passos explícitos na ordem ao executor', async () => {
+  const calls = [];
+  const run = async (cmd, param) => { calls.push([cmd, param]); return JSON.stringify({resposta:'Passo 1 confirmado. Passo 2 confirmado.'}); };
+  const pedido = 'Clique no botão Conversa da janela Ollie e depois selecione a aba Início da janela Navegador';
+  assert.match(await localDesktopRequest(pedido, run), /Passo 2 confirmado/);
+  assert.deepEqual(calls[0], ['tarefa_visual', JSON.stringify({passos:[
+    'Clique no botão Conversa da janela Ollie', 'selecione a aba Início da janela Navegador',
+  ]})]);
+  assert.equal(localDesktopRequest('Clique no botão Conversa da janela Ollie e depois desligue o PC', run), null);
+});
