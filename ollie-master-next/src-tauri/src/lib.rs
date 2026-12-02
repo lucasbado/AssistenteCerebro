@@ -198,7 +198,7 @@ fn get_auth_token() -> Result<String, String> {
 
 fn desktop_request_only(command: &str) -> bool {
     matches!(command, "consulta_desktop" | "ordem_desktop" | "painel_windows" | "navegador_atalho" | "utilitario_windows"
-        | "imagem_png" | "extrair_audio" | "quadro_video" | "ler_imagem" | "texto_tela" | "preencher_campo" | "abrir_conta_whatsapp" | "secretaria_chamada" | "marcar_texto_tela" | "desenho_imagem" | "papel_parede" | "tarefa_visual" | "visao_janela" | "visao_imagem" | "resumir_youtube")
+        | "imagem_png" | "extrair_audio" | "quadro_video" | "ler_imagem" | "texto_tela" | "preencher_campo" | "abrir_conta_whatsapp" | "secretaria_chamada" | "marcar_texto_tela" | "desenho_imagem" | "papel_parede" | "tarefa_visual" | "visao_janela" | "visao_imagem" | "resumir_youtube" | "verificar_ollie")
 }
 
 #[tauri::command]

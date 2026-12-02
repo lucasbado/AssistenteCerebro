@@ -107,3 +107,10 @@ test('resumo de vídeo envia o link sem tratá-lo como busca genérica', async (
   assert.match(await localDesktopRequest('Resuma o vídeo https://youtu.be/9hE5-98ZeCg', run), /Resumo do vídeo/);
   assert.deepEqual(calls, [['resumir_youtube', {url:'https://youtu.be/9hE5-98ZeCg'}]]);
 });
+
+test('verificação da Ollie aciona somente a rotina fixa de testes', async () => {
+  const calls = [];
+  const run = async (...args) => { calls.push(args); return JSON.stringify({resposta:'Verificação da Ollie'}); };
+  assert.equal(await localDesktopRequest('Verifique os testes da Ollie', run), 'Verificação da Ollie');
+  assert.deepEqual(calls, [['verificar_ollie', '']]);
+});

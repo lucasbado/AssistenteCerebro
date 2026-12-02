@@ -110,6 +110,8 @@ export function localDesktopRequest(input: string, execute: Execute, now = new D
   const youtubeSummary = /^resuma\s+(?:o\s+|este\s+)?v[íi]deo(?:\s+do\s+youtube)?\s+(https:\/\/[^\s]+)$/i.exec(original);
   if (youtubeSummary)
     return execute('resumir_youtube', JSON.stringify({ url: youtubeSummary[1] })).then(readReply);
+  if (/^(?:verifique|rode|execute)\s+(?:os\s+)?testes\s+(?:da\s+)?ollie$/i.test(original))
+    return execute('verificar_ollie', '').then(readReply);
   const file = /^(leia o texto da imagem|use como papel de parede|desenhe os contornos de|converta para png|extraia o [áa]udio de|salve o primeiro quadro de)\s+["“]?([^\r\n"”\\/:*?<>|]+\.[a-z0-9]{2,5})["”]?\s+(?:em|de|na)\s+(downloads|documentos|[áa]rea de trabalho)$/i.exec(original);
   if (file) {
     const command = text.startsWith('use') ? 'papel_parede' : text.startsWith('desenhe') ? 'desenho_imagem' : text.startsWith('leia') ? 'ler_imagem' : text.startsWith('converta') ? 'imagem_png'

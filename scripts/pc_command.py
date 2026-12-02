@@ -8,6 +8,9 @@ from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 def executar(comando, parametro, service=None):
+    if comando == 'verificar_ollie':
+        from servicos.verificacao_ollie import executar as verificar_ollie
+        return verificar_ollie()
     if comando == 'resumir_youtube':
         from servicos.video_youtube import executar as resumir_youtube
         return resumir_youtube(parametro)
