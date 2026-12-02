@@ -8,6 +8,9 @@ from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 def executar(comando, parametro, service=None):
+    if comando == 'resumir_youtube':
+        from servicos.video_youtube import executar as resumir_youtube
+        return resumir_youtube(parametro)
     if comando in {'visao_janela', 'visao_imagem'}:
         from servicos.visao_desktop import executar as executar_visao
         return executar_visao(comando, parametro)

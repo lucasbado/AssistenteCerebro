@@ -100,3 +100,10 @@ test('visão sob pedido distingue janela e imagem local', async () => {
   ]);
   assert.equal(localDesktopRequest('Descreva a janela do WhatsApp no celular', run), null);
 });
+
+test('resumo de vídeo envia o link sem tratá-lo como busca genérica', async () => {
+  const calls = [];
+  const run = async (cmd, param) => { calls.push([cmd, JSON.parse(param)]); return JSON.stringify({resposta:'Resumo do vídeo: teste'}); };
+  assert.match(await localDesktopRequest('Resuma o vídeo https://youtu.be/9hE5-98ZeCg', run), /Resumo do vídeo/);
+  assert.deepEqual(calls, [['resumir_youtube', {url:'https://youtu.be/9hE5-98ZeCg'}]]);
+});
