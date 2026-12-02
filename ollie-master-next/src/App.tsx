@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import DesktopInterface, { type DesktopPage, type DesktopMessage, type InterventionPolicy } from './components/DesktopInterface';
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { localDesktopRequest, type FileReadingContext } from './localDesktopRequest';
 import { DesktopReplies } from './desktopReplies';
 import { createLocalAiBridge, type LocalAiResult } from './localAiBridge';
 import { decodeTaskActions } from './taskActions';
@@ -41,7 +42,7 @@ interface HardwareUpdate {
   ram: number;
   processes: any[];
   audio_state: Record<string, unknown>;
-  mic_mute: number;
+  mic_mute: number | null;
 }
 
 interface WindowUpdate {
@@ -70,6 +71,7 @@ export default function App() {
   const desktopVoice = useRef<DesktopVoice | null>(null);
   if (!desktopVoice.current) desktopVoice.current = new DesktopVoice({
     fetchAudio: async (text, signal, streaming) => {
+      if (socketRef.current?.readyState !== WebSocket.OPEN) throw new Error('Usando a voz local.');
       const api = await invoke<string>('get_api_url');
       return authenticatedFetch(`${api}/api/v1/voice/speak`, {
         method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
@@ -100,16 +102,41 @@ export default function App() {
     stop: instanceId => invoke('stop_desktop_listening', { instanceId }),
     control: (instanceId, action) => invoke('control_desktop_listening', { instanceId, action }),
     send: (text, signal) => sendVoiceChat(text, signal),
-    speak: text => voiceEnabledRef.current ? desktopVoice.current!.speak(text) : Promise.resolve(),
+    speak: (text, localOnly) => voiceEnabledRef.current ? desktopVoice.current!.speak(text, localOnly) : Promise.resolve(),
     stopSpeech: () => desktopVoice.current!.stop(),
     phase: phase => setListeningPhase(phase),
     partial: setHeardText,
     level: setMicrophoneLevel,
-    wake: () => { setPage('chat'); void invoke('activate_window'); addLog('Pode falar seu comando.', 'text-neon-cyan'); },
+    wake: () => { setPage('chat'); addLog('Pode falar seu comando.', 'text-neon-cyan'); },
     error: message => { addLog(`Voz: ${message}`, 'text-neon-orange'); setNotice({ text: message, kind: 'error' }); },
   });
 
-  const sendVoiceChat = (text: string, signal: AbortSignal): Promise<string> => {
+  const fileReading = useRef<FileReadingContext['current']>(null);
+  function localReply(text: string): Promise<string> | null {
+    const result = localDesktopRequest(text, async (comando, parametro) => {
+      if (comando === 'explicacao_local') {
+        const result = await invoke<LocalAiResult>('generate_local_ai', { prompt: parametro,
+          system: 'Você é Ollie. Explique em português. Retorne JSON com a chave resposta, uma string. Sua única ação é responder em texto.',
+          maxTokens: 600 });
+        const answer = JSON.parse(result.texto)?.resposta;
+        if (typeof answer !== 'string' || !answer.trim()) throw new Error('Resposta local indisponível.');
+        return answer.trim().slice(0, 3800);
+      }
+      return invoke<string>('execute_desktop_request', { comando, parametro });
+    }, new Date(), socketRef.current?.readyState !== WebSocket.OPEN, fileReading);
+    if (!result) { fileReading.current = null; return null; }
+    const id = crypto.randomUUID();
+    appendMessage('user', text, `user-${id}`);
+    return result.catch(() => 'O Windows não confirmou a execução desse pedido.').then(reply => {
+      appendMessage('ollie', reply, `ollie-${id}`);
+      return reply;
+    });
+  }
+
+  const sendVoiceChat = (text: string, signal: AbortSignal): Promise<string | { local: string }> => {
+    if (signal.aborted) return Promise.reject(new Error('Conversa cancelada.'));
+    const local = localReply(text);
+    if (local) return local.then(reply => ({ local: reply }));
     const socket = socketRef.current;
     if (socket?.readyState !== WebSocket.OPEN) return Promise.reject(new Error('Sem conexão com a Ollie.'));
     return new Promise((resolve, reject) => {
@@ -119,10 +146,10 @@ export default function App() {
         pendingVoice.current.delete(id); desktopReplies.current.forget(id);
       };
       const cancel = () => { cleanup(); reject(new Error('Conversa cancelada.')); };
-      const timeout = window.setTimeout(() => { cleanup(); reject(new Error('A resposta demorou. Chame a Ollie novamente.')); }, 90000);
+      const timeout = window.setTimeout(() => { cleanup(); setMood('idle'); reject(new Error('A resposta demorou. Chame a Ollie novamente.')); }, 90000);
       pendingVoice.current.set(id, {
         resolve: reply => { cleanup(); resolve(reply); },
-        reject: error => { cleanup(); reject(error); },
+        reject: error => { cleanup(); setMood('idle'); reject(error); },
       });
       signal.addEventListener('abort', cancel, { once: true });
       if (signal.aborted) { cancel(); return; }
@@ -437,7 +464,18 @@ export default function App() {
 
   const sendChat = () => {
     const text = chatText.trim(), socket = socketRef.current;
-    if (!text || socket?.readyState !== WebSocket.OPEN) return;
+    if (!text) return;
+    const local = localReply(text);
+    if (local) {
+      setChatInput(''); setNotice(null);
+      void local.then(async reply => { if (voiceEnabledRef.current) await listening.current!.speakExternal(reply, true); }).catch(() =>
+        addLog('A resposta está no chat. A voz está indisponível.', 'text-neon-orange'));
+      return;
+    }
+    if (socket?.readyState !== WebSocket.OPEN) {
+      setNotice({ text: 'Esse pedido precisa do servidor. Seu rascunho continua aqui.', kind: 'error' });
+      return;
+    }
     const correlation = crypto.randomUUID();
     desktopReplies.current.expect(correlation);
     try {

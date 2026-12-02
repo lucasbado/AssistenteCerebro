@@ -31,6 +31,7 @@ _ACIONAR_CONTROLE = rf'{_INICIO_CONTROLE}\s+({_NOME})\s+(?:d[oa]|na)\s+(?:janela
 _ORDENS_TEXTO = (
     ('criar_arquivo', rf'(?:crie|criar|cria)\s+(?:(?:um|o)\s+)?arquivo\s+({_NOME}){_LOCAL}(?:\s+com\s+(?:o\s+)?texto\s+{_TEXTO_LITERAL})?'),
     ('ler_arquivo', rf'(?:(?:leia|ler)\s+(?:(?:o\s+)?conte[úu]do\s+d[oe]\s+)?|mostre\s+o\s+conte[úu]do\s+d[oe]\s+)(?:o\s+)?(?:arquivo\s+)?({_NOME}){_LOCAL}'),
+    ('ler_arquivo', rf'(?:leia|ler)\s+(?:o\s+)?arquivo\s+({_NOME})'),
     ('acrescentar_texto', rf'(?:acrescente|adicione|escreva)\s+(?:o\s+texto\s+)?{_TEXTO_LITERAL}\s+(?:ao|a|no|em)\s+(?:arquivo\s+)?({_NOME}){_LOCAL}'),
 )
 _DITADO = (
@@ -60,7 +61,8 @@ def _interpretar_operacao_arquivo(texto):
             if comando == 'acrescentar_texto':
                 literal, nome, pasta = pedido.groups()
             else:
-                nome, pasta, *extras = pedido.groups()
+                nome, *restante = pedido.groups()
+                pasta, *extras = restante or ['']
                 literal = extras[0] if extras else None
             parametro = {'nome': nome.strip(' "“”'), 'pasta': pasta}
             if comando != 'ler_arquivo':
@@ -130,7 +132,7 @@ def interpretar_ordem_pc(texto):
         consulta = normalizar(texto)
         interface = re.fullmatch(
             r'(?:liste|mostre|identifique)\s+(?:os\s+)?(?:controles|elementos(?:\s+da\s+interface)?)\s+'
-            r'(?:da\s+janela(?:\s+ativa|\s+d[oa]\s+(.+))?|d[oa]\s+(.+))', texto, re.I)
+            r'(?:da\s+janela(?:\s+ativa|\s+(?:d[oa]\s+)?(.+))?|d[oa]\s+(.+))', texto, re.I)
         if interface:
             filtro = (interface[1] or interface[2] or '').strip(' "“”')
             if len(filtro) > MAX_TITULO or (not filtro and (interface[1] or interface[2])):

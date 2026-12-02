@@ -39,6 +39,7 @@ ESTADOS = {
     'listar_arquivos': {'listado', 'incompleto'},
     'capturar_tela': {'capturado'},
     **{comando: {estado, 'destino_existe', 'origem_ausente'} for comando, estado in OPERACOES_ARQUIVOS.items()},
+    'ler_arquivo': {'lido', 'origem_ausente', 'ambiguo'},
     'prever_organizacao': {'previa_organizacao', 'organizacao_sem_itens'},
     'organizar_pasta': {'organizado', 'organizacao_parcial', 'organizacao_sem_previa', 'previa_desatualizada'},
     'desfazer_organizacao': {'desfeito', 'desfeito_parcial', 'sem_organizacao'},
@@ -176,7 +177,8 @@ def _parametros_texto(comando, dados):
         raise ValueError('Indique o nome do arquivo e a pasta.')
     nome, pasta, _ = parametros_arquivo('abrir_arquivo', {'nome': dados['nome'], 'pasta': dados['pasta']})
     texto = dados.get('texto', '')
-    if not pasta or PurePosixPath(nome).suffix.casefold() not in EXTENSOES_TEXTO:
+    extensao = PurePosixPath(nome).suffix.casefold()
+    if (extensao and extensao not in EXTENSOES_TEXTO) or (comando != 'ler_arquivo' and (not pasta or not extensao)):
         raise ValueError('Indique Downloads, Documentos ou Área de Trabalho e um arquivo .txt, .md ou .csv.')
     if (not isinstance(texto, str) or len(texto) > LIMITE_TEXTO or '\x00' in texto
             or (comando == 'acrescentar_texto' and not texto.strip())):
@@ -241,6 +243,22 @@ def _travar_texto(arquivo):
 
 def _executar_texto(comando, parametro, raizes):
     nome, pasta, texto = parametros_operacao(comando, parametro)
+    if comando == 'ler_arquivo' and (not pasta or not PurePosixPath(nome).suffix):
+        encontrados = []
+        nomes = [nome] if PurePosixPath(nome).suffix else [nome + ext for ext in sorted(EXTENSOES_TEXTO)]
+        for local in ([pasta] if pasta else raizes):
+            for candidato in nomes:
+                try:
+                    alvo = _caminho_operacao(raizes[local], candidato)
+                    if alvo.is_file():
+                        encontrados.append((local, candidato))
+                except FileNotFoundError:
+                    continue
+        if not encontrados:
+            return _resultado('origem_ausente')
+        if len(encontrados) > 1:
+            return _resultado('ambiguo', [f'{local}/{n}' for local, n in encontrados])
+        pasta, nome = encontrados[0]
     caminho = _caminho_operacao(raizes[pasta], nome)
     exibido = [f'{pasta}/{nome}']
     if comando == 'criar_arquivo':

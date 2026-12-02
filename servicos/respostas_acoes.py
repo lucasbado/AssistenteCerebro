@@ -111,6 +111,8 @@ def _resposta_arquivo(comando, resultado):
         return resposta
     if estado == 'destino_existe':
         return f'{nomes} já existe. Escolha outro nome ou destino.'
+    if comando == 'ler_arquivo' and estado == 'ambiguo':
+        return f'Encontrei mais de um arquivo: {nomes}. Qual deles devo ler?'
     if estado == 'origem_ausente':
         return 'O arquivo não está nesse caminho. Confira a pasta e o nome completo.'
     if estado == 'lido':

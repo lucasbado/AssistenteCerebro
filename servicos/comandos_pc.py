@@ -25,6 +25,14 @@ COMANDOS_COMPARTILHADOS = (COMANDOS_ARQUIVOS | COMANDOS_JANELAS | COMANDOS_INTER
                            | COMANDOS_ENERGIA.keys() | COMANDOS_SPOTIFY.keys() | {'executar_macro', 'macro', 'system_status'})
 
 
+def medir_status_pc():
+    from pathlib import Path
+    import psutil
+
+    return {'cpu': psutil.cpu_percent(interval=.2), 'ram': psutil.virtual_memory().percent,
+            'disco': psutil.disk_usage(Path.home().anchor).percent}
+
+
 def validar_status_pc(resultado):
     if not isinstance(resultado, dict) or set(resultado) != {'sistema'}:
         return False

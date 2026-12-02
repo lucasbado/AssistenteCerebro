@@ -5,6 +5,7 @@ import MessagesPanel from './MessagesPanel';
 import WhatsAppReview from './WhatsAppReview';
 import type { WhatsAppDraft } from '../whatsappDraft';
 import AiUsagePanel from './AiUsagePanel';
+import WatchPairingPanel from './WatchPairingPanel';
 import type { MessageAction } from '../messageActions';
 import type { TaskAction } from '../taskActions';
 import { Activity, ArrowUpRight, Check, ChevronRight, CircleAlert, Cpu, Database, MessageCircle, Mic, MicOff, Monitor,
@@ -119,7 +120,7 @@ export default function DesktopInterface(p: Props) {
         {p.page === 'chat' && <section className="conversation" aria-label="Conversa com a Ollie">
           <div className={`voice-strip phase-${p.phase}`}><span className="voice-strip-icon">{p.listeningEnabled ? <Mic size={20} /> : <MicOff size={20} />}</span>
             <div className="voice-strip-copy" role="status" aria-live="polite"><strong>{status.title}</strong><span>{status.hint}</span></div>
-            {p.phase === 'wake' && <button className="button button-subtle" onClick={p.onListenNow} disabled={!p.connected}>Falar agora</button>}
+            {p.phase === 'wake' && <button className="button button-subtle" onClick={p.onListenNow}>Falar agora</button>}
             {talking && <button className="button button-subtle" onClick={p.onCancel}>Cancelar</button>}
             {!p.listeningEnabled && <button className="button button-subtle" onClick={() => p.onListening(true)}>Ativar chamada</button>}
             <button className="icon-button" onClick={() => p.onPage('computer')} aria-label="Configurar microfone" title="Configurar microfone"><Settings2 size={18} /></button>
@@ -127,7 +128,7 @@ export default function DesktopInterface(p: Props) {
           <div className="conversation-history" ref={chatScroll} onScroll={e => { const el = e.currentTarget; stickChat.current = el.scrollHeight - el.scrollTop - el.clientHeight < 70; }}>
             {p.messages.length === 0 && <div className="conversation-empty"><div className="empty-emblem" aria-hidden="true"><Sparkles size={29} /></div>
               <p className="eyebrow">UMA CONVERSA COMEÇA AQUI</p><h2>O que vamos fazer?</h2><p>Peça ajuda, dê um comando ou traga uma ideia.<br />A Ollie está aqui para acompanhar você.</p>
-              <div className="conversation-suggestions">{['Como está a luz do quarto?', 'Abra o YouTube no PC', 'Vamos organizar uma rotina?'].map(text =>
+              <div className="conversation-suggestions">{(p.connected ? ['Como está a luz do quarto?', 'Abra o YouTube no PC', 'Comandos locais'] : ['Como está o PC?', 'Que horas são?', 'Comandos locais']).map(text =>
                 <button key={text} onClick={() => { p.onDraft(text); p.inputRef.current?.focus(); }}>{text}<ArrowUpRight size={14} /></button>)}</div>
             </div>}
             <div className="message-list" role="log" aria-label="Mensagens da conversa" aria-live="polite" aria-relevant="additions">
@@ -140,12 +141,12 @@ export default function DesktopInterface(p: Props) {
             </div>
           </div>
           {p.heard && <div className="heard-preview"><Mic size={14} /><span>{p.heard}</span></div>}
-          {!p.connected && <div className="offline-hint">Reconecte para enviar. Seu rascunho continua aqui.</div>}
+          {!p.connected && <div className="offline-hint">Servidor desconectado. Experimente “que horas são?” ou “abra as configurações de som”.</div>}
           <form className="conversation-composer" onSubmit={event => { event.preventDefault(); stickChat.current = true; p.onSend(); }}>
             <label className="sr-only" htmlFor="ollie-message">Mensagem para a Ollie</label>
             <input id="ollie-message" ref={p.inputRef} value={p.draft} onChange={e => p.onDraft(e.target.value)} autoComplete="off" placeholder="Converse com a Ollie…" />
             <button className="icon-button" type="button" onClick={p.onToggleVoice} aria-label={p.voiceEnabled ? 'Silenciar respostas faladas' : 'Ouvir respostas faladas'} aria-pressed={p.voiceEnabled} title={p.voiceEnabled ? 'Respostas faladas ligadas' : 'Respostas faladas desligadas'}>{p.voiceEnabled ? <Volume2 size={19} /> : <VolumeX size={19} />}</button>
-            <button type="submit" className="send-button" disabled={!p.draft.trim() || !p.connected} aria-label="Enviar mensagem"><Send size={18} /></button>
+            <button type="submit" className="send-button" disabled={!p.draft.trim()} aria-label="Enviar mensagem"><Send size={18} /></button>
           </form>
           <div className="composer-caption"><span>Enter para enviar</span><span>{p.voiceEnabled ? 'Respostas com voz' : 'Respostas em texto'}</span></div>
         </section>}
@@ -163,9 +164,9 @@ export default function DesktopInterface(p: Props) {
             <label className="field-label" htmlFor="ollie-input-device">Entrada de áudio</label><select id="ollie-input-device" value={p.device ?? ''} onChange={e => p.onDevice(e.target.value === '' ? null : Number(e.target.value))}>
               <option value="">Padrão do Windows{p.devices.find(d => d.default) ? ` · ${p.devices.find(d => d.default)!.name}` : ''}</option>{p.devices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select><div className="microphone-meter"><span>Nível de entrada</span><meter min={0} max={1} value={Math.min(1, p.level * 8)} aria-label="Nível do microfone" /></div><p className="help-text">Escolha a voz desejada para as respostas do PC e a entrada do microfone.</p>
-            <div className="panel-actions"><button className="button" onClick={p.onTestVoice}><Volume2 size={16} />Testar voz da Ollie</button><button className="button button-subtle" disabled={!p.listeningEnabled || p.phase !== 'wake' || !p.connected} onClick={p.onListenNow}><Mic size={16} />Falar agora</button></div>
+            <div className="panel-actions"><button className="button" onClick={p.onTestVoice}><Volume2 size={16} />Testar voz da Ollie</button><button className="button button-subtle" disabled={!p.listeningEnabled || p.phase !== 'wake'} onClick={p.onListenNow}><Mic size={16} />Falar agora</button></div>
           </section>
-          <section className="desktop-panel quick-actions"><div className="panel-heading"><Settings2 size={18} /><h2>Conexões do PC</h2></div><button className="action-row" onClick={p.onScan}><span><Monitor size={18} />Analisar aplicativos do PC</span><ChevronRight size={16} /></button><button className="action-row" onClick={p.onHardware}><span><Database size={18} />Reconectar controles de hardware</span><ChevronRight size={16} /></button><button className="action-row" onClick={p.onReconnect}><span><RefreshCw size={18} />Reconectar ao servidor</span><ChevronRight size={16} /></button></section>
+          <WatchPairingPanel /><section className="desktop-panel quick-actions"><div className="panel-heading"><Settings2 size={18} /><h2>Conexões do PC</h2></div><button className="action-row" onClick={p.onScan}><span><Monitor size={18} />Analisar aplicativos do PC</span><ChevronRight size={16} /></button><button className="action-row" onClick={p.onHardware}><span><Database size={18} />Reconectar controles de hardware</span><ChevronRight size={16} /></button><button className="action-row" onClick={p.onReconnect}><span><RefreshCw size={18} />Reconectar ao servidor</span><ChevronRight size={16} /></button></section>
         </div></div>}
 
         {p.page === 'activity' && <section className="activity-panel"><AiUsagePanel /><div className="activity-heading"><div><Terminal size={18} /><strong>Registros desta sessão</strong></div><span>Últimos {p.logs.length} eventos</span></div>

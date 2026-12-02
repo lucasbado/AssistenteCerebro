@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 mod desktop_voice;
 mod desktop_listening;
 mod local_ai;
+mod watch_pairing;
 
 static MONITORING_STARTED: AtomicBool = AtomicBool::new(false);
 
@@ -16,7 +17,7 @@ struct HardwareStats {
     ram: u32,
     processes: Vec<serde_json::Value>,
     audio_state: serde_json::Value,
-    mic_mute: i32,
+    mic_mute: Option<i64>,
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -59,7 +60,7 @@ fn run_python(comando: &str, parametro: &str) -> Result<String, String> {
         // Delegate only to our helper, while the desktop owns foreground rights.
         #[link(name = "user32")]
         extern "system" { fn AllowSetForegroundWindow(process_id: u32) -> i32; }
-        if comando != "snapshot" { unsafe { AllowSetForegroundWindow(child.id()); } }
+        if !matches!(comando, "snapshot" | "snapshot_mixer") { unsafe { AllowSetForegroundWindow(child.id()); } }
     }
     let output = child.wait_with_output().map_err(|e| e.to_string())?;
     if !output.status.success() {
@@ -84,10 +85,13 @@ async fn start_monitoring(app_handle: AppHandle) {
             let cpu = sys.global_cpu_info().cpu_usage() as u32;
             let ram = (sys.used_memory() as f64 / sys.total_memory() as f64 * 100.0) as u32;
 
-            let audio_json = tauri::async_runtime::spawn_blocking(|| run_python("snapshot", ""))
-                .await.ok().and_then(Result::ok).unwrap_or_default();
-
-            let audio_data: serde_json::Value = serde_json::from_str(&audio_json).unwrap_or(serde_json::json!({}));
+            let mixer_running = sys.processes().values().any(|p|
+                matches!(p.name().to_ascii_lowercase().as_str(), "voicemeeterpro.exe" | "voicemeeterpro_x64.exe"));
+            let audio_data: serde_json::Value = if mixer_running {
+                tauri::async_runtime::spawn_blocking(|| run_python("snapshot_mixer", ""))
+                    .await.ok().and_then(Result::ok).and_then(|s| serde_json::from_str(&s).ok())
+                    .unwrap_or_default()
+            } else { serde_json::Value::Null };
 
             let mut processes = sys
                 .processes()
@@ -108,7 +112,7 @@ async fn start_monitoring(app_handle: AppHandle) {
                 ram,
                 processes: top_procs,
                 audio_state: audio_data.get("audio_state").cloned().unwrap_or(serde_json::json!({})),
-                mic_mute: audio_data.get("mic_mute").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+                mic_mute: audio_data.get("mic_mute").and_then(|v| v.as_i64()),
             });
 
             sleep(Duration::from_secs(3)).await;
@@ -192,8 +196,24 @@ fn get_auth_token() -> Result<String, String> {
         .ok_or_else(|| "Configure OLLIE_API_TOKEN no servidor e neste desktop".to_string())
 }
 
+fn desktop_request_only(command: &str) -> bool {
+    matches!(command, "consulta_desktop" | "ordem_desktop" | "painel_windows" | "navegador_atalho" | "utilitario_windows"
+        | "imagem_png" | "extrair_audio" | "quadro_video" | "ler_imagem" | "texto_tela" | "preencher_campo" | "abrir_conta_whatsapp" | "secretaria_chamada" | "marcar_texto_tela" | "desenho_imagem" | "papel_parede")
+}
+
+#[tauri::command]
+async fn execute_desktop_request(comando: String, parametro: String) -> Result<String, String> {
+    if !desktop_request_only(&comando) &&
+        !matches!(comando.as_str(), "abrir_url" | "media_next" | "media_prev" | "media_play_pause") {
+        return Err("Pedido local desconhecido".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || run_python(&comando, &parametro))
+        .await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn execute_pc_command(comando: String, parametro: Option<String>) -> Result<String, String> {
+    if desktop_request_only(&comando) { return Err("Peça esta ação no desktop".into()); }
     let parametro = parametro.unwrap_or_default();
     #[cfg(windows)]
     if comando == "mouse_move" {
@@ -233,10 +253,42 @@ fn move_cursor(parametro: &str) -> Result<String, String> {
     Ok(r#"{"status":"ok"}"#.into())
 }
 
+fn reveal_desktop(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            use tauri::menu::{Menu, MenuItem};
+            use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+            let show = MenuItem::with_id(app, "show", "Abrir Ollie", true, None::<&str>)?;
+            let hide = MenuItem::with_id(app, "hide", "Manter em segundo plano", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Sair da Ollie", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show, &hide, &quit])?;
+            let mut tray = TrayIconBuilder::new().tooltip("Ollie").menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => reveal_desktop(app),
+                    "hide" => { if let Some(window) = app.get_webview_window("main") { let _ = window.hide(); } }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if matches!(event, TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }) {
+                        reveal_desktop(tray.app_handle());
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() { tray = tray.icon(icon.clone()); }
+            tray.build(app)?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             start_monitoring,
             close_window,
@@ -256,7 +308,9 @@ pub fn run() {
             desktop_listening::start_desktop_listening,
             desktop_listening::stop_desktop_listening,
             desktop_listening::control_desktop_listening,
-            execute_pc_command
+            execute_pc_command,
+            execute_desktop_request,
+            watch_pairing::watch_pairing
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

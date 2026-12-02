@@ -5,8 +5,8 @@ type Dependencies = {
   start: (id: string, device: number | null) => Promise<unknown>;
   stop: (id: string) => Promise<unknown>;
   control: (id: string, action: 'pause' | 'resume' | 'listen' | 'followup') => Promise<unknown>;
-  send: (text: string, signal: AbortSignal) => Promise<string>;
-  speak: (text: string) => Promise<unknown>;
+  send: (text: string, signal: AbortSignal) => Promise<string | { local: string }>;
+  speak: (text: string, localOnly?: boolean) => Promise<unknown>;
   stopSpeech: () => Promise<unknown>;
   phase: (phase: ListeningPhase) => void;
   partial: (text: string) => void;
@@ -110,7 +110,7 @@ export class DesktopListening {
       const reply = await this.deps.send(text, controller.signal);
       if (!active()) return;
       this.deps.phase('speaking');
-      await this.deps.speak(reply);
+      await this.deps.speak(typeof reply === 'string' ? reply : reply.local, typeof reply !== 'string');
       completed = true;
     } catch (error) {
       if (active() && !controller.signal.aborted) this.deps.error(String(error));
@@ -124,7 +124,7 @@ export class DesktopListening {
     }
   }
 
-  async speakExternal(text: string) {
+  async speakExternal(text: string, localOnly = false) {
     if (this.abort) return;
     const epoch = this.epoch, id = this.instance, serial = ++this.externalNumber;
     this.external = serial;
@@ -132,7 +132,7 @@ export class DesktopListening {
       if (this.enabled) await this.deps.control(id, 'pause');
       if (epoch !== this.epoch) return;
       if (this.enabled) this.deps.phase('speaking');
-      await this.deps.speak(text);
+      await this.deps.speak(text, localOnly);
     } finally {
       if (this.external === serial) {
         this.external = 0;

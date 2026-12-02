@@ -81,11 +81,15 @@ export class DesktopVoice {
     await this.deps.stopLocal();
   }
 
-  async speak(text: string): Promise<'neural' | 'local' | 'cancelled'> {
+  async speak(text: string, localOnly = false): Promise<'neural' | 'local' | 'cancelled'> {
     const generation = ++this.generation;
     this.clearMedia();
     await this.deps.stopLocal().catch(() => {});
     if (generation !== this.generation) return 'cancelled';
+    if (localOnly) {
+      await this.deps.speakLocal(text);
+      return generation === this.generation ? 'local' : 'cancelled';
+    }
     const controller = new AbortController();
     this.controller = controller;
     const timeout = setTimeout(() => controller.abort(), 15000);

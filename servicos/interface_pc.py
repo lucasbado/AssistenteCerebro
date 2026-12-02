@@ -128,6 +128,44 @@ def observar_interface(foco, termo, leitor=None):
     return {'estado': 'lida', 'janela': titulo, 'itens': itens, 'parcial': parcial}
 
 
+def preencher_campo(janela, nome, texto):
+    from servicos.foco_janelas import FocoJanelas
+
+    if not all(isinstance(v, str) and v.strip() and len(v) <= limite
+               for v, limite in ((janela, MAX_TITULO), (nome, MAX_ROTULO), (texto, 2000))):
+        raise ValueError('Indique a janela, o campo e o texto.')
+    foco = FocoJanelas()
+    def preencher():
+        _, alvo = foco.alvo_interface(janela, exato=True)
+        if not alvo:
+            return 'Indique uma única janela aberta pelo título ou aplicativo.'
+        uia, cliente = _cliente_uia()
+        raiz = cliente.ElementFromHandle(alvo.id)
+        condicoes = [
+            cliente.CreatePropertyCondition(uia.UIA_ControlTypePropertyId, uia.UIA_EditControlTypeId),
+            cliente.CreatePropertyConditionEx(uia.UIA_NamePropertyId, nome, uia.PropertyConditionFlags_IgnoreCase),
+            cliente.CreatePropertyCondition(uia.UIA_IsPasswordPropertyId, False),
+            cliente.CreatePropertyCondition(uia.UIA_IsOffscreenPropertyId, False),
+        ]
+        campos = raiz.FindAll(uia.TreeScope_Descendants, cliente.CreateAndConditionFromArray(condicoes))
+        if not campos or campos.Length != 1:
+            return 'Preciso de um campo de texto visível com nome único nessa janela.'
+        campo = campos.GetElement(0)
+        padrao = campo.GetCurrentPattern(uia.UIA_ValuePatternId)
+        if not padrao or not campo.CurrentIsEnabled:
+            return 'Esse campo não permite preenchimento pela acessibilidade do Windows.'
+        valor = padrao.QueryInterface(uia.IUIAutomationValuePattern)
+        if valor.CurrentIsReadOnly or campo.CurrentIsPassword or foco.alvo_interface(janela, exato=True)[1] != alvo:
+            return 'O campo está protegido ou a janela mudou.'
+        valor.SetValue(texto)
+        for _ in range(5):
+            if valor.CurrentValue == texto:
+                return 'Preenchi o campo e conferi o texto.'
+            time.sleep(.08)
+        return 'O aplicativo não confirmou o texto.'
+    return {'resposta': _executar_uia(preencher)}
+
+
 def _acionar_windows(janela, alvo, janela_atual):
     from comtypes import COMError
 

@@ -318,18 +318,9 @@ class PcControlService:
         """Conexão somente com mixer já ativo; não abre GUI, Spotify nem reinicia o motor."""
         if self.vm is not None:
             return self.vm
-        if not voicemeeterlib:
-            raise RuntimeError('Biblioteca VoiceMeeter indisponível')
-        vm = voicemeeterlib.api('banana')
-        try:
-            if vm.call(vm.bind_login, ok=(0, 1)) != 0 or vm.type != 'banana':
-                raise RuntimeError('VoiceMeeter Banana precisa estar aberto')
-        except Exception:
-            try: vm.logout()
-            except Exception: pass
-            raise
-        self.vm = vm
-        return vm
+        from servicos.monitor_mixer import conectar_mixer
+        self.vm = conectar_mixer(voicemeeterlib)
+        return self.vm
 
     def set_vm_param(self, param, valor):
         self._garantir_vm()
@@ -476,6 +467,16 @@ class PcControlService:
     def controlar_janela(self, comando, termo=''):
         self.foco.controlar(comando, termo, lambda: self._entrada().press('f11'))
 
+    def atalho_navegador(self, teclas):
+        from servicos.foco_janelas import BROWSERS, navegador_padrao
+        navegadores = navegador_padrao() or BROWSERS
+        if not self.foco.trazer(processos=navegadores, tentativas=2):
+            raise ValueError('Abra uma janela do navegador para usar o atalho.')
+        atual = self.foco.observar('janela_ativa')
+        if not atual['janelas'] or atual['janelas'][0]['processo'] not in navegadores:
+            raise RuntimeError('O navegador perdeu o foco.')
+        self._entrada().hotkey(*teclas)
+
     def observar_janelas(self, comando, termo=''):
         return self.foco.observar(comando, termo)
 
@@ -508,8 +509,8 @@ class PcControlService:
         return self._entrada().screenshot()
 
     def status_sistema(self):
-        return {'cpu': psutil.cpu_percent(interval=.2), 'ram': psutil.virtual_memory().percent,
-                'disco': psutil.disk_usage(Path.home().anchor).percent}
+        from servicos.comandos_pc import medir_status_pc
+        return medir_status_pc()
 
     def trazer_janela_para_frente(self, termo: str) -> bool:
         nomes = {"vscode": "code.exe", "android_studio": "studio64.exe"}

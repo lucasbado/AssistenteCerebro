@@ -38,6 +38,15 @@ from servicos.ordens_pc import interpretar_ordem_pc
 from servicos.pc_control_service import PcControlService
 
 
+@pytest.mark.parametrize(('pedido', 'janela'), [
+    ('Liste os controles da janela Ollie', 'Ollie'),
+    ('Mostre os controles da janela do WhatsApp', 'WhatsApp'),
+    ('Liste os controles da janela ativa', ''),
+])
+def test_controles_identificam_janela_sem_incluir_a_palavra_janela(pedido, janela):
+    assert interpretar_ordem_pc(pedido) == ('listar_controles', janela)
+
+
 def test_criar_acrescentar_e_ler_texto_sem_sobrescrever(tmp_path):
     from servicos.respostas_acoes import resumir_resultados
 
@@ -276,3 +285,17 @@ def test_mouse_e_atalhos_do_relogio_passam_pelo_mesmo_executor():
     service.executar_macro.assert_called_once_with('win_left')
     with pytest.raises(ValueError):
         executar('mouse_move', '1,4000', service)
+
+def test_leitura_sem_extensao_ou_pasta_e_ambiguidade(tmp_path):
+    from servicos.arquivos_pc import executar_arquivo, validar_resultado_arquivo
+    pastas = {p: tmp_path / p for p in ('Downloads', 'Documentos')}
+    for pasta in pastas.values():
+        pasta.mkdir()
+    (pastas['Downloads'] / 'Carta.txt').write_text('Texto da carta', encoding='utf-8')
+    dados = {'nome': 'Carta', 'pasta': ''}
+    resultado = executar_arquivo('ler_arquivo', dados, None, pastas)
+    assert resultado['arquivo']['texto'] == 'Texto da carta'
+    (pastas['Documentos'] / 'Carta.md').write_text('Outra carta', encoding='utf-8')
+    resultado = executar_arquivo('ler_arquivo', dados, None, pastas)
+    assert resultado['arquivo']['estado'] == 'ambiguo'
+    assert validar_resultado_arquivo('ler_arquivo', resultado)
