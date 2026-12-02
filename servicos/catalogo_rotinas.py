@@ -62,7 +62,24 @@ class CatalogoRotinas:
         anterior = self._leituras.get(chave)
         if anterior and monotonic() - anterior[0] < 60:
             return deepcopy(anterior[1])
-        dados = (await self._transacao())[estado]
+        catalogo = await self._transacao()
+        dados = catalogo[estado]
+        if estado == "descobertas":
+            # Catálogos antigos podem ter a mesma ação com nomes diferentes.
+            # Filtrar na leitura preserva os registros e evita sugeri-la de novo
+            # após uma aprovação ou rejeição.
+            resolvidas = catalogo["ativas"] + catalogo["rejeitadas"]
+            nomes = {chave_nome(r["nome"]) for r in resolvidas}
+            assinaturas = {assinatura_rotina(r) for r in resolvidas}
+            unicas = []
+            for rotina in dados:
+                nome, assinatura = chave_nome(rotina["nome"]), assinatura_rotina(rotina)
+                if nome in nomes or assinatura in assinaturas:
+                    continue
+                unicas.append(rotina)
+                nomes.add(nome)
+                assinaturas.add(assinatura)
+            dados = unicas
         self._leituras[chave] = (monotonic(), deepcopy(dados))
         return dados
 
