@@ -101,6 +101,12 @@ export function localDesktopRequest(input: string, execute: Execute, now = new D
     return execute('utilitario_windows', utilities[text]).then(() => 'Enviei o pedido de abertura ao Windows.');
   const mark = /^marque o texto ["“]([^"”]{1,120})["”] na tela$/i.exec(original);
   if (mark) return execute('marcar_texto_tela', mark[1]).then(readReply);
+  const visualWindow = /^(?:descreva|analise|o que (?:h[áa]|aparece))\s+(?:na\s+|a\s+)?janela\s+(?:do\s+|da\s+)?(.{2,140})$/i.exec(original);
+  if (visualWindow && !/\b(?:celular|telefone|android|e depois)\b/i.test(visualWindow[1]))
+    return execute('visao_janela', JSON.stringify({ janela: visualWindow[1] })).then(readReply);
+  const visualImage = /^(?:descreva|analise|o que (?:h[áa]|aparece))\s+(?:na\s+|a\s+)?imagem\s+["“]?([^\r\n"”\\/:*?<>|]+\.(?:png|jpe?g|webp|bmp))["”]?\s+(?:em|de|na)\s+(downloads|documentos|[áa]rea de trabalho)$/i.exec(original);
+  if (visualImage)
+    return execute('visao_imagem', JSON.stringify({ nome: visualImage[1], pasta: visualImage[2] })).then(readReply);
   const file = /^(leia o texto da imagem|use como papel de parede|desenhe os contornos de|converta para png|extraia o [áa]udio de|salve o primeiro quadro de)\s+["“]?([^\r\n"”\\/:*?<>|]+\.[a-z0-9]{2,5})["”]?\s+(?:em|de|na)\s+(downloads|documentos|[áa]rea de trabalho)$/i.exec(original);
   if (file) {
     const command = text.startsWith('use') ? 'papel_parede' : text.startsWith('desenhe') ? 'desenho_imagem' : text.startsWith('leia') ? 'ler_imagem' : text.startsWith('converta') ? 'imagem_png'

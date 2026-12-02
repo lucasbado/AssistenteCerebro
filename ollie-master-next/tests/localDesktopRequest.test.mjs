@@ -77,3 +77,15 @@ test('tarefa visual envia passos explícitos na ordem ao executor', async () => 
   ]})]);
   assert.equal(localDesktopRequest('Clique no botão Conversa da janela Ollie e depois desligue o PC', run), null);
 });
+
+test('visão sob pedido distingue janela e imagem local', async () => {
+  const calls = [];
+  const run = async (cmd, param) => { calls.push([cmd, JSON.parse(param)]); return JSON.stringify({resposta:'Analisei a imagem com Gemini.'}); };
+  await localDesktopRequest('Descreva a janela do WhatsApp', run);
+  await localDesktopRequest('Descreva a imagem painel.png em Downloads', run);
+  assert.deepEqual(calls, [
+    ['visao_janela', {janela:'WhatsApp'}],
+    ['visao_imagem', {nome:'painel.png', pasta:'Downloads'}],
+  ]);
+  assert.equal(localDesktopRequest('Descreva a janela do WhatsApp no celular', run), null);
+});
