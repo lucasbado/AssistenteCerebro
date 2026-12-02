@@ -43,6 +43,18 @@ async def test_snapshot_do_render_prevalece_sobre_arquivos_do_codigo(banco_teste
     assert [r["nome"] for r in await catalogo.listar("descobertas")] == ["Atual do servidor"]
 
 
+async def test_catalogo_antigo_oculta_sugestoes_equivalentes_sem_apagar_dados(banco_teste, tmp_path):
+    duplicada = rotina("Outro nome")
+    snapshot = tmp_path / "migracao.json"
+    snapshot.write_text(json.dumps({"ativas": [], "descobertas": [rotina(), duplicada], "rejeitadas": []}), encoding="utf-8")
+    catalogo = CatalogoRotinas({})
+    catalogo.snapshot = snapshot
+    assert [r["nome"] for r in await catalogo.listar("descobertas")] == [rotina()["nome"]]
+    assert len(await catalogo.existentes()) == 2
+    await catalogo.aprovar(rotina()["nome"])
+    assert await catalogo.listar("descobertas") == []
+
+
 async def test_ciclo_api_com_nome_unicode_e_barra(catalogo_teste):
     from api.router_capabilities import router
     app = FastAPI()
