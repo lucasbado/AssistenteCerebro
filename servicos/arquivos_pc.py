@@ -29,6 +29,7 @@ OPERACOES_ARQUIVOS = {
 COMANDOS_ORGANIZACAO = {'prever_organizacao', 'organizar_pasta', 'desfazer_organizacao'}
 COMANDOS_TEXTO = {'criar_arquivo', 'ler_arquivo', 'acrescentar_texto'}
 EXTENSOES_TEXTO = {'.txt', '.md', '.csv'}
+EXTENSOES_LEITURA = EXTENSOES_TEXTO | {'.pdf', '.docx'}
 LIMITE_TEXTO = 1200
 LIMITE_EDICAO = 256 * 1024
 COMANDOS_ARQUIVOS = frozenset({'buscar_documentos', 'abrir_arquivo', 'listar_arquivos', 'capturar_tela'} | OPERACOES_ARQUIVOS.keys())
@@ -178,8 +179,9 @@ def _parametros_texto(comando, dados):
     nome, pasta, _ = parametros_arquivo('abrir_arquivo', {'nome': dados['nome'], 'pasta': dados['pasta']})
     texto = dados.get('texto', '')
     extensao = PurePosixPath(nome).suffix.casefold()
-    if (extensao and extensao not in EXTENSOES_TEXTO) or (comando != 'ler_arquivo' and (not pasta or not extensao)):
-        raise ValueError('Indique Downloads, Documentos ou Área de Trabalho e um arquivo .txt, .md ou .csv.')
+    permitidas = EXTENSOES_LEITURA if comando == 'ler_arquivo' else EXTENSOES_TEXTO
+    if (extensao and extensao not in permitidas) or (comando != 'ler_arquivo' and (not pasta or not extensao)):
+        raise ValueError('Para leitura, use .txt, .md, .csv, .pdf ou .docx. Para edição, use .txt, .md ou .csv.')
     if (not isinstance(texto, str) or len(texto) > LIMITE_TEXTO or '\x00' in texto
             or (comando == 'acrescentar_texto' and not texto.strip())):
         raise ValueError('Informe o texto a gravar com até 1200 caracteres.')
@@ -245,7 +247,7 @@ def _executar_texto(comando, parametro, raizes):
     nome, pasta, texto = parametros_operacao(comando, parametro)
     if comando == 'ler_arquivo' and (not pasta or not PurePosixPath(nome).suffix):
         encontrados = []
-        nomes = [nome] if PurePosixPath(nome).suffix else [nome + ext for ext in sorted(EXTENSOES_TEXTO)]
+        nomes = [nome] if PurePosixPath(nome).suffix else [nome + ext for ext in sorted(EXTENSOES_LEITURA)]
         for local in ([pasta] if pasta else raizes):
             for candidato in nomes:
                 try:
@@ -283,6 +285,11 @@ def _executar_texto(comando, parametro, raizes):
         if not os.path.samestat(info, os.fstat(arquivo.fileno())):
             raise ValueError('O arquivo mudou durante a operação.')
         if comando == 'ler_arquivo':
+            if caminho.suffix.casefold() in {'.pdf', '.docx'}:
+                conteudo, parcial = _ler_documento(arquivo, caminho.suffix.casefold(), info.st_size)
+                resultado = _resultado('lido', exibido)
+                resultado['arquivo'].update(texto=conteudo, parcial=parcial)
+                return resultado
             # O decodificador incremental ignora somente um caractere cortado no limite de bytes.
             import codecs
 
@@ -307,6 +314,34 @@ def _executar_texto(comando, parametro, raizes):
                 arquivo.truncate(len(dados))
                 raise OSError('O texto foi gravado apenas em parte.')
     return _resultado('texto_acrescentado', exibido)
+
+
+def _ler_documento(arquivo, extensao, tamanho):
+    if tamanho > 15 * 1024 * 1024:
+        raise ValueError('A leitura aceita documentos de até 15 MB.')
+    trechos = []
+    if extensao == '.pdf':
+        from pypdf import PdfReader
+
+        leitor = PdfReader(arquivo, strict=False)
+        if leitor.is_encrypted:
+            raise ValueError('Esse PDF está protegido por senha.')
+        total = len(leitor.pages)
+        for pagina in leitor.pages[:min(total, 8)]:
+            trechos.append(pagina.extract_text() or '')
+        parcial = total > 8
+    else:
+        from docx import Document
+
+        doc = Document(arquivo)
+        trechos.extend(p.text for p in doc.paragraphs if p.text.strip())
+        for tabela in doc.tables:
+            trechos.extend(' | '.join(c.text for c in linha.cells) for linha in tabela.rows)
+        parcial = False
+    texto = '\n'.join(trechos).strip()
+    if not texto and extensao == '.pdf':
+        texto = 'Este PDF não tem texto selecionável. Ele pode ser uma digitalização; peça a leitura por OCR.'
+    return texto[:LIMITE_TEXTO], parcial or len(texto) > LIMITE_TEXTO
 
 
 def _executar_operacao(comando, parametro, raizes):

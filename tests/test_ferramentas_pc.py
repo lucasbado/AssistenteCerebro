@@ -75,6 +75,27 @@ def test_leitura_corta_no_limite_de_caracteres_sem_romper_utf8(tmp_path):
     assert resultado['arquivo']['parcial'] is True
 
 
+def test_leitura_word_e_pdf_sem_texto_selecionavel(tmp_path):
+    from docx import Document
+    from pypdf import PdfWriter
+
+    word = Document()
+    word.add_paragraph('Relatório de teste')
+    word.add_table(rows=1, cols=2).rows[0].cells[0].text = 'Resultado'
+    word.save(tmp_path / 'relatorio.docx')
+    pdf = PdfWriter()
+    pdf.add_blank_page(width=200, height=200)
+    with (tmp_path / 'digitalizado.pdf').open('wb') as saida:
+        pdf.write(saida)
+
+    for nome, esperado in [('relatorio.docx', 'Relatório de teste'),
+                           ('digitalizado.pdf', 'não tem texto selecionável')]:
+        comando, parametro = interpretar_ordem_pc(f'Leia o arquivo {nome} em Downloads')
+        resultado = executar_arquivo(comando, parametro, None, {'Downloads': tmp_path})
+        assert validar_resultado_arquivo(comando, resultado)
+        assert esperado in resultado['arquivo']['texto']
+
+
 def test_operacoes_arquivo_preservam_conteudo_e_nao_sobrescrevem(tmp_path):
     downloads, documentos = tmp_path / 'downloads', tmp_path / 'docs'
     downloads.mkdir()

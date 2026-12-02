@@ -67,6 +67,17 @@ test('leitura usa o arquivo real por nome e mantém a referência em pedidos seg
   assert.deepEqual(calls.pop(), ['ordem_desktop','leia o arquivo “Carta”']);
 });
 
+test('leitura de PDF e Word vai ao leitor de arquivos', async () => {
+  const calls = [];
+  const run = async (cmd, param) => { calls.push([cmd, param]); return JSON.stringify({resposta:'texto do documento'}); };
+  await localDesktopRequest('Leia o arquivo relatorio.pdf em Documentos', run);
+  await localDesktopRequest('Leia contrato.docx em Downloads', run);
+  assert.deepEqual(calls, [
+    ['ordem_desktop', 'leia o arquivo “relatorio.pdf” em Documentos'],
+    ['ordem_desktop', 'leia o arquivo “contrato.docx” em Downloads'],
+  ]);
+});
+
 test('tarefa visual envia passos explícitos na ordem ao executor', async () => {
   const calls = [];
   const run = async (cmd, param) => { calls.push([cmd, param]); return JSON.stringify({resposta:'Passo 1 confirmado. Passo 2 confirmado.'}); };

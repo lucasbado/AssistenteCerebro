@@ -45,9 +45,9 @@ function readNamedFile(original: string, execute: Execute, context?: FileReading
   const previous = context?.current;
   let target = previous;
   const repeat = /^(?:leia|lesse|ler)(?: (?:o conte[úu]do dele|ele|esse arquivo|o arquivo|o conte[úu]do))?$/i.test(request);
-  const extension = /^\.?(txt|md|csv)(?:,?\s+\.?(?:\1))?$/i.exec(request);
+  const extension = /^\.?(txt|md|csv|pdf|docx)(?:,?\s+\.?(?:\1))?$/i.exec(request);
   if (extension && previous) {
-    target = { ...previous, name: previous.name.replace(/\.(?:txt|md|csv)$/i, '') + '.' + extension[1] };
+    target = { ...previous, name: previous.name.replace(/\.(?:txt|md|csv|pdf|docx)$/i, '') + '.' + extension[1] };
   } else if (previous && location.test('arquivo ' + request) && /^((em|no|na|nos) )/i.test(request)) {
     const locationOnly = location.exec('arquivo ' + request);
     if (!locationOnly || locationOnly.index !== 7) return null;
@@ -55,7 +55,7 @@ function readNamedFile(original: string, execute: Execute, context?: FileReading
   } else if (!repeat) {
     const read = /^(?:leia|lesse|ler|mostre)\s+(?:(?:o )?conte[úu]do (?:do|de)\s+)?(?:o\s+)?arquivo\s+(?:chamado\s+)?(.+)$/i.exec(request);
     const short = /^(?:leia|ler|lesse) (.+)$/i.exec(request);
-    const named = read || (short && (location.test(short[1]) || /\.(?:txt|md|csv)$/i.test(short[1])) ? short : null);
+    const named = read || (short && (location.test(short[1]) || /\.(?:txt|md|csv|pdf|docx)$/i.test(short[1])) ? short : null);
     if (!named) return null;
     const folder = location.exec(named[1]);
     target = { name: named[1].replace(location, '').trim().replace(/^["“]|["”]$/g, ''), folder: folder?.[1] || '' };
