@@ -8,6 +8,19 @@ from servicos.nomes_mixer import SAIDAS, VIRTUAIS, localizar_nome
 VOICEMEETER = r'\bvoice[e ]*m[e]+ter\b'
 VERBOS_ROTA = r'(?:coloque|coloca|mova|move|mude|muda|troque|troca|passe|passa|bote|bota|jogue|joga|direcione|mande|manda|envie|roteie|deixe|deixa|ative|ligue|liga|desative|desligue|desliga)'
 _LIGACAO = r'\s+(?:(?:para|pra) (?:sair|tocar) (?:(?:so|somente) )?(?:no|na|por|pelo|pela)|no|na|para|pra|pro|por|pelo|pela|em)\s+'
+_QUALIFICADOR_CANAL = r'\s+(?:tambem|d[oe] (?:(?:meu|seu|este|esse) )?(?:pc|computador|desktop|windows|notebook))$'
+_REPARO_DITADO_ROTA = re.compile(
+    r'^muito (?:(?:o|a) )?(?P<canal>(?:canal )?(?:principal|auxiliar|aux)'
+    r'(?: d[oe] (?:pc|computador|desktop|windows|notebook))?) (?P<ligacao>para|pra|pro) (?P<saida>.+)$')
+
+
+def _reparar_ditado_rota(t):
+    trecho = _REPARO_DITADO_ROTA.fullmatch(t)
+    if trecho and localizar_nome(trecho['saida']) in SAIDAS:
+        return 'mude ' + t.removeprefix('muito ')
+    return t
+
+
 _MUDO = r'(?:mute|muta|mutar|silencie|desmute|desmuta|desmutar|tire do mudo)'
 _PREFIXO = r'^(?:(?:ei )?ollie[, ]+)?(?:por favor[, ]+)?(?:agora[, ]+)?(?:pode )?'
 SUBIR = {'aumente', 'aumenta', 'suba', 'sobe'}
@@ -31,10 +44,13 @@ def destino_mixer(texto, catalogo=None):
 
 
 def interpretar_por_nome(texto, em_contexto=False):
+    pergunta = texto.rstrip().endswith('?')
     texto = texto.strip().rstrip(' .!?')
     texto = re.sub(_PREFIXO, '', texto, flags=re.I)
     nomeado = bool(re.search(VOICEMEETER, texto, re.I))
     t = _sem_contexto(numeros_falados(normalizar(texto)))
+    if not pergunta:
+        t = _reparar_ditado_rota(t)
     if nomeado and re.fullmatch(r'(?:(?:o que (?:voce )?(?:pode|consegue) fazer|quais (?:sao )?(?:os )?(?:comandos|canais|apelidos)|(?:liste|mostre) (?:os )?(?:canais|apelidos)|(?:ajuda|comandos|canais|apelidos)))(?: (?:no|do))?$', t):
         return {'operacao': 'catalogo_mixer'}
 
@@ -61,7 +77,7 @@ def interpretar_por_nome(texto, em_contexto=False):
     else:
         verbo = canal = destino = None
     if canal:
-        canal = re.sub(r'\s+tambem$', '', canal)
+        canal = re.sub(_QUALIFICADOR_CANAL, '', canal)
         canal = re.sub(r'^(?:(?:o|a) )?(?:audio|som|saida|rota) d[oa] ', '', canal)
         fixo = localizar_nome(canal)
         saida = destino and re.split(r'\s+que e\s+', destino, maxsplit=1)[0]

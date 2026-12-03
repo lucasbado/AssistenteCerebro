@@ -148,3 +148,30 @@ async def test_apelidos_nao_podem_usar_codigo_de_outro_canal_por_extenso(desk_au
     await reflexo.processar(comando('Apelide o Voicemeeter AUX de Jogo Dois'))
     await reflexo.processar(comando('Mova o Jogo 2 para o Echo Dot'))
     assert mixer.ler('Strip[4].A2') == 1 and mixer.ler('Strip[4].A1') == 0
+
+
+@pytest.mark.parametrize("texto", [
+    "Mude o auxiliar do PC para o fone",
+    "Mude o canal auxiliar do PC para o fone",
+    "Muito canal auxiliar do PC para o fone",
+    "Mude o canal auxiliar do meu computador pro fone",
+])
+async def test_auxiliar_do_pc_em_pedido_falado_pelo_celular(desk_audio, texto):
+    mixer, _, responder = desk_audio
+    mixer.parametros["Strip[4].A1"] = 0
+    mixer.parametros["Strip[4].A3"] = 1
+    evento = comando(texto).clonar(origem=OrigemEvento.ANDROID,
+                                   metadados={"dispositivo_origem": "MOBILE", "canal_origem": "voz"})
+    await AgenteReflexo().processar(evento)
+    assert mixer.escritas == [("Strip[4].A1", 1), ("Strip[4].A3", 0)]
+    assert "Auxiliar" in responder.await_args.args[1]
+    assert not responder.await_args.kwargs.get("pergunta")
+
+
+@pytest.mark.parametrize("texto", [
+    "Muito canal auxiliar do PC para o fone?",
+    "Muito canal auxiliar para uma saída desconhecida",
+    "Muito canal desconhecido para o fone",
+])
+def test_reparo_de_ditado_so_aceita_ordem_completa(texto):
+    assert ordens_audio.interpretar_por_nome(texto) is None
