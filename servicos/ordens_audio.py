@@ -21,7 +21,56 @@ _SAIDA = r'(?:a\s*[1-3]|b\s*[12])'
 _ALVO = rf'(?:{_SAIDA}|(?:entrada|canal)\s*[1-5]|microfone|mic)'
 _ARTIGO = r'(?:(?:o|a|do|da|na|no) )?'
 _VERBOS = rf'(?:{_RELATIVOS}|ajuste|defina|coloque|deixe|mute|muta|desmute|desmuta|silencie|ligue|desligue|roteie|mostre|consulte)'
-_DIVISOR = re.compile(rf'(?:\s+e\s+(?:depois )?|[,;]\s*(?:depois )?)(?=(?:{_VERBOS}|{VERBOS_ROTA}|apelide|renomeie|chame)\b)', re.I)
+_DIVISOR = re.compile(rf'(?:\s+e\s+(?:depois )?|[,;]\s*(?:depois )?)(?=(?:{_VERBOS}|{VERBOS_ROTA}|apelide|renomeie|chame|adicione|acrescente)\b)', re.I)
+_DIVISOR_MISTO = re.compile(
+    r'(?:[,;]\s*(?:depois\s+)?|\s+(?:e\s+(?:depois\s+)?|em seguida\s+|depois\s+))'
+    r'(?=(?:abra|abre|abrir|toque|d[eê]|dar|da)\b)', re.I)
+_RELATO = re.compile(r'(?:,\s*|\s+e\s+)(?:me\s+)?(?:diga|avise|confirme)\s+se\s+'
+                     r'(?:as\s+(?:duas|tr[eê]s|quatro)\s+a[cç][oõ]es\s+funcionaram|funcionou|deu certo)[.!? ]*$', re.I)
+
+
+def _etapas_mistas(texto):
+    partes = separar_etapas(_RELATO.sub('', texto), _DIVISOR_MISTO)
+    if len(partes) < 2 or not re.match(rf'{VERBOS_ROTA}\b', normalizar(partes[0])):
+        return texto, []
+    if not interpretar_por_nome(partes[0]):
+        return texto, []
+    etapas = []
+    for trecho in partes[1:]:
+        trecho = normalizar(trecho).rstrip('.!? ')
+        if re.fullmatch(r'(?:abra|abre|abrir) (?:o )?spotify(?: no (?:pc|computador|windows))?', trecho):
+            etapas.append(('abrir_app', 'spotify'))
+        elif re.fullmatch(r'(?:toque alguma coisa(?: no spotify)?|(?:de|da|dar) play(?: no spotify)?)', trecho):
+            etapas.append(('retomar_player', 'spotify' if ('spotify' in trecho or ('abrir_app', 'spotify') in etapas) else ''))
+        else:
+            raise ValueError('Reconheci a troca de áudio, mas não entendi a etapa “' + trecho + '”.')
+    return partes[0], etapas
+
+
+async def _executar_midia(evento, etapas):
+    from api.websocket import central_alertas
+    respostas = []
+    for indice, (comando, parametro) in enumerate(etapas):
+        id_comando = str(uuid.uuid5(uuid.NAMESPACE_URL, f'ollie:midia:{evento.correlacao_id}:{indice}'))
+        resultado = await central_alertas.enviar_comando_pc({
+            'comando': comando, 'parametro': parametro, 'id_comando': id_comando,
+            'correlacao_id': evento.correlacao_id,
+        })
+        if (resultado or {}).get('status') == 'enviado':
+            resultado = await central_alertas.confirmacoes.aguardar(id_comando)
+        concluiu = (resultado or {}).get('status') == 'concluido'
+        if comando == 'abrir_app':
+            foco = (resultado or {}).get('resultado', {}).get('primeiro_plano')
+            respostas.append('O Windows aceitou abrir o Spotify no PC.' if concluiu and foco is not True
+                             else 'Abri o Spotify no PC.' if concluiu else 'Não confirmei a abertura do Spotify no PC.')
+        else:
+            respostas.append('O player aceitou reproduzir ou já estava tocando.' if concluiu
+                             else 'Não confirmei a reprodução. Pode ser que o player esteja sem uma faixa carregada.')
+        if not concluiu:
+            break
+    return respostas
+
+
 _ORDINAIS = {'primeir': 1, 'segund': 2, 'terceir': 3}
 _AJUDA = ('Diga o canal e o ajuste do Voicemeeter. Você pode dizer “mova o Principal para o fone” '
           'ou “quais são os canais do Voicemeeter?”.')
@@ -98,6 +147,19 @@ def _formatar_audio(pedido, resultado, catalogo=None):
         return 'O Voicemeeter está atendendo outro ajuste. Tente de novo em instantes.'
     if audio.get('codigo') == 'apelido_em_uso':
         return 'Esse apelido já pertence a outro canal. Diga um nome diferente.'
+    if pedido.operacao == 'mover_audio_contextual':
+        nomes = {'spotify': 'Spotify', 'discord': 'Discord'}
+        app = ' e '.join(nomes.get(nome, nome) for nome in pedido.app.split('+'))
+        if audio.get('status') in {'concluido', 'sem_alteracao'} and status == 'concluido':
+            if _rotas_confirmadas(pedido, audio):
+                origem = 'O som padrão do PC' if app == 'sistema' else f'O som de {app}'
+                return f'{origem} está saindo por {nome_alvo(pedido.rota)}.'
+            return 'O mixer não confirmou a saída selecionada.'
+        motivos = {'app_sem_sessao': f'Não encontrei uma sessão de {app} no PC. Inicie a reprodução para eu encontrar o som.',
+                   'entrada_compartilhada': f'{app} divide a mesma entrada do Voicemeeter com outros sons. Posso mover os apps juntos se você indicar quais, ou preservar os outros sons aqui.',
+                   'app_em_varias_saidas': f'Encontrei {app} em mais de uma saída do Windows.',
+                   'audio_fora_do_mixer': 'Esse som está fora das entradas que controlo no Voicemeeter.'}
+        return motivos.get(audio.get('codigo'), 'Não consegui confirmar a troca de saída no PC.')
     if status != 'concluido' or audio.get('status') not in {'concluido', 'sem_alteracao'}:
         return 'Não consegui ler o Voicemeeter. Confira se o Banana está aberto no PC.'
 
@@ -169,6 +231,14 @@ def _pedido(evento, indice, dados):
                         **dados)
 
 
+def _rotas_confirmadas(pedido, audio):
+    if pedido.operacao not in {'mover_rota_mixer', 'mover_audio_contextual'}:
+        return True
+    entradas = VIRTUAIS if pedido.alvo is None else (pedido.alvo,)
+    return any(all(audio.get('depois', {}).get(f'{ALVOS_MIXER[entrada]}.{saida}') == int(saida == pedido.rota)
+                   for saida in SAIDAS_FISICAS) for entrada in entradas)
+
+
 async def encaminhar_audio(evento):
     if evento.origem not in {OrigemEvento.USUARIO, OrigemEvento.PC, OrigemEvento.ANDROID}:
         return False
@@ -190,7 +260,9 @@ async def encaminhar_audio(evento):
             catalogo = (retorno or {}).get('resultado', {}).get('audio', {}).get('catalogo', {})
         return catalogo
 
+    etapas_midia = []
     try:
+        trecho_audio, etapas_midia = _etapas_mistas(original)
         continuacao = re.fullmatch(rf'(?:agora )?({_RELATIVOS}) mais (\d{{1,2}}(?:[.,]\d{{1,2}})?) (?:db|decibeis?)',
                                   numeros_falados(texto))
         if continuacao:
@@ -201,7 +273,7 @@ async def encaminhar_audio(evento):
             acoes = [{'operacao': 'ajustar_ganho_mixer', 'alvo': ultimo[1],
                       'valor': valor if continuacao[1] in _SUBIR else -valor}]
         else:
-            partes = separar_etapas(original, _DIVISOR)
+            partes = separar_etapas(trecho_audio, _DIVISOR)
             nomeado = bool(re.search(_NOME, texto))
             acoes = []
             for parte in partes:
@@ -247,6 +319,12 @@ async def encaminhar_audio(evento):
                 if alvo is None:
                     raise ValueError(f'Não encontrei o canal “{referencia}” no Voicemeeter. Diga Principal ou Auxiliar.')
                 dados['alvo'] = alvo
+            if dados['operacao'] == 'mover_audio_contextual':
+                destino = dados.pop('destino')
+                rota = destino_mixer(destino) or destino_mixer(destino, await obter_catalogo())
+                if rota not in SAIDAS_FISICAS:
+                    raise ValueError(f'Não encontrei a saída “{destino}”. Diga fone, Echo Dot ou TV, ou o nome configurado no PC.')
+                dados['rota'] = rota
             if dados['operacao'] == 'rotear_por_nome':
                 alvo = dados['alvo']
                 if alvo in SAIDAS:
@@ -273,7 +351,8 @@ async def encaminhar_audio(evento):
             pedidos.append(_pedido(evento, indice, dados))
     except ValueError as erro:
         _ULTIMO_PEDIDO[origem] = monotonic()
-        await responder_pedido(evento, _AJUDA if hasattr(erro, 'errors') else str(erro), pergunta=True)
+        await responder_pedido(evento, _AJUDA if hasattr(erro, 'errors') else str(erro),
+                              pergunta=origem in _PENDENTES)
         return True
 
     respostas = []
@@ -281,11 +360,14 @@ async def encaminhar_audio(evento):
         resultado = await _executar_pedido(evento, pedido)
         respostas.append(_formatar_audio(pedido, resultado, catalogo))
         audio = (resultado or {}).get('resultado', {}).get('audio', {})
-        if (resultado or {}).get('status') != 'concluido' or audio.get('status') not in {'concluido', 'sem_alteracao'}:
-            if len(respostas) < len(pedidos):
+        if ((resultado or {}).get('status') != 'concluido'
+                or audio.get('status') not in {'concluido', 'sem_alteracao'} or not _rotas_confirmadas(pedido, audio)):
+            if len(respostas) < len(pedidos) or etapas_midia:
                 respostas.append('Parei nessa etapa.')
             break
         if pedido.alvo is not None:
             _ULTIMO_ALVO[origem] = (monotonic(), pedido.alvo)
+    else:
+        respostas.extend(await _executar_midia(evento, etapas_midia))
     await responder_pedido(evento, ' '.join(respostas))
     return True

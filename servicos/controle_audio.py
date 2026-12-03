@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 CONFIG = Path(__file__).resolve().parents[1] / 'config/audio.json'
 DELAY_A3 = 'Option.delay[2]'
 OPERACOES_MIXER = frozenset({'ler_mixer', 'ganho_mixer', 'ajustar_ganho_mixer', 'mudo_mixer', 'rota_mixer',
-                             'catalogo_mixer', 'apelidar_mixer', 'mover_rota_mixer'})
+                             'catalogo_mixer', 'apelidar_mixer', 'mover_rota_mixer', 'mover_audio_contextual'})
 
 
 class ComandoAudio(BaseModel):
@@ -28,17 +28,25 @@ class ComandoAudio(BaseModel):
     operacao: Literal['avancar', 'voltar', 'alternar_modo', 'selecionar_perfil', 'consultar',
                       'aumentar_atraso', 'zerar_atraso',
                       'ler_mixer', 'ganho_mixer', 'ajustar_ganho_mixer', 'mudo_mixer', 'rota_mixer',
-                      'catalogo_mixer', 'apelidar_mixer', 'mover_rota_mixer']
+                      'catalogo_mixer', 'apelidar_mixer', 'mover_rota_mixer', 'mover_audio_contextual']
     perfil_audio: Literal['HEADSET', 'CINEMA'] | None = None
     alvo: str | None = Field(default=None, pattern=r'^(?:A[1-3]|B[12]|ENTRADA[1-5])$')
     rota: Literal['A1', 'A2', 'A3', 'B1', 'B2'] | None = None
     valor: float | None = Field(default=None, allow_inf_nan=False)
     nome: str | None = Field(default=None, max_length=32)
 
+    app: str | None = Field(default=None, pattern=r'^[a-z0-9][a-z0-9_.-]{0,63}(?:\+[a-z0-9][a-z0-9_.-]{0,63})?$')
+
     @model_validator(mode='after')
     def perfil_obrigatorio(self):
         if (self.operacao == 'selecionar_perfil') != (self.perfil_audio is not None):
             raise ValueError('Somente selecionar_perfil exige perfil_audio')
+        if self.operacao == 'mover_audio_contextual':
+            if self.app is None or self.rota not in SAIDAS_FISICAS or any(v is not None for v in (self.alvo, self.valor, self.nome)):
+                raise ValueError('Indique a origem do som e uma saída física.')
+            return self
+        if self.app is not None:
+            raise ValueError('Aplicativo fora da operação.')
         if self.operacao not in OPERACOES_MIXER:
             if any(v is not None for v in (self.alvo, self.rota, self.valor, self.nome)):
                 raise ValueError('Parâmetros de mixer fora da operação')
@@ -228,6 +236,8 @@ class ControleAudio:
     def executar(self, comando):
         pedido = ComandoAudio.model_validate(comando)
         dados = pedido.model_dump(exclude={'id_comando'})
+        if pedido.app is None:
+            dados.pop('app')
         if pedido.nome is None:
             dados.pop('nome')
         if pedido.operacao not in OPERACOES_MIXER:
@@ -322,6 +332,12 @@ class ControleAudio:
     def _aplicar_mixer(self, estado, pedido):
         if pedido.operacao == 'apelidar_mixer':
             return self._apelidar(estado, pedido)
+        if pedido.operacao == 'mover_audio_contextual':
+            from servicos.origem_audio_pc import descobrir_entrada
+            entrada, motivo = descobrir_entrada(pedido.app)
+            if not entrada:
+                return self._resultado(estado, 'bloqueado', motivo, False)
+            return self._mover_rota(estado, pedido.model_copy(update={'alvo': entrada}))
         if pedido.operacao == 'mover_rota_mixer':
             return self._mover_rota(estado, pedido)
         if pedido.operacao == 'ler_mixer':

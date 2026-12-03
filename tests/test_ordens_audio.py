@@ -149,6 +149,82 @@ async def test_apelidos_nao_podem_usar_codigo_de_outro_canal_por_extenso(desk_au
     await reflexo.processar(comando('Mova o Jogo 2 para o Echo Dot'))
     assert mixer.ler('Strip[4].A2') == 1 and mixer.ler('Strip[4].A1') == 0
 
+@pytest.mark.parametrize(("texto", "comandos"), [
+    ("Mude o segundo canal do Pc para o fone, abra o Spotify e me diga se as duas ações funcionaram",
+     ["audio_controle", "abrir_app"]),
+    ("Mude o segundo canal para a o fone, depois abra o Spotify e toque alguma coisa e me diga se as duas ações funcionaram",
+     ["audio_controle", "abrir_app", "retomar_player"]),
+])
+async def test_sequencia_da_imagem_no_celular(monkeypatch, desk_audio, texto, comandos):
+    mixer, _, responder = desk_audio
+    executar_mixer = central_alertas.enviar_comando_pc
+    recebidos = []
+
+    async def enviar(mensagem, **kwargs):
+        recebidos.append(mensagem["comando"])
+        if mensagem["comando"] == "audio_controle":
+            return await executar_mixer(mensagem, **kwargs)
+        assert mixer.ler("Strip[1].A1") == 1
+        assert mensagem["parametro"] == "spotify"
+        return {"status": "concluido", "resultado": {"primeiro_plano": True}}
+
+    monkeypatch.setattr(central_alertas, "enviar_comando_pc", enviar)
+    evento = comando(texto).clonar(origem=OrigemEvento.ANDROID, metadados={"dispositivo_origem": "MOBILE"})
+    await AgenteReflexo().processar(evento)
+    assert recebidos == comandos
+    assert "canal 2" in responder.await_args.args[1]
+    assert "Spotify no PC" in responder.await_args.args[1]
+    assert not responder.await_args.kwargs.get("pergunta")
+
+
+async def test_spotify_aguarda_confirmacao_do_mixer(monkeypatch):
+    enviar = AsyncMock(return_value={"status": "concluido", "resultado": {"audio": {"status": "concluido"}}})
+    responder = AsyncMock()
+    monkeypatch.setattr(central_alertas, "enviar_comando_pc", enviar)
+    monkeypatch.setattr(ordens_audio, "responder_pedido", responder)
+    await AgenteReflexo().processar(comando("Mude o segundo canal para o fone e abra o Spotify"))
+    enviar.assert_awaited_once()
+    assert "confirmação completa" in responder.await_args.args[1]
+
+@pytest.mark.parametrize(("texto", "app", "entrada", "rota"), [
+    ("Mude o som pra TV", "sistema", "ENTRADA4", "A3"),
+    ("Mude o som do Spotify para o fone", "spotify", "ENTRADA5", "A1"),
+    ("Mude o som do Google Chrome para o Echo Dot", "chrome", "ENTRADA5", "A2"),
+])
+async def test_move_som_por_destino_sem_saber_canal(monkeypatch, desk_audio, texto, app, entrada, rota):
+    from servicos import origem_audio_pc
+    mixer, _, responder = desk_audio
+
+    def descobrir(origem):
+        assert origem == app
+        return entrada, ""
+
+    monkeypatch.setattr(origem_audio_pc, "descobrir_entrada", descobrir)
+    await AgenteReflexo().processar(comando(texto))
+    canal = int(entrada[-1]) - 1
+    assert [saida for saida in ("A1", "A2", "A3") if mixer.ler(f"Strip[{canal}].{saida}")] == [rota]
+    assert f"({rota})" in responder.await_args.args[1]
+
+
+async def test_som_de_app_compartilhado_nao_move_os_outros(monkeypatch, desk_audio):
+    from servicos import origem_audio_pc
+    mixer, _, responder = desk_audio
+    monkeypatch.setattr(origem_audio_pc, "descobrir_entrada", lambda app:
+        origem_audio_pc.escolher_entrada(app, None, [("ENTRADA4", {"spotify", "chrome"})]))
+    await AgenteReflexo().processar(comando("Mude o som do Spotify para a TV"))
+    assert mixer.escritas == []
+    assert "divide a mesma entrada" in responder.await_args.args[1]
+
+async def test_descobre_aux_para_dois_apps_sem_configuracao_fixa(monkeypatch, desk_audio):
+    from servicos import origem_audio_pc
+    mixer, _, responder = desk_audio
+    sessoes = [("ENTRADA4", {"chrome"}), ("ENTRADA5", {"spotify", "discord"})]
+    monkeypatch.setattr(origem_audio_pc, "descobrir_entrada",
+                        lambda app: origem_audio_pc.escolher_entrada(app, "ENTRADA4", sessoes))
+    await AgenteReflexo().processar(comando("Mude o som do Spotify e do Discord para a TV"))
+    assert mixer.ler("Strip[4].A3") == 1
+    assert all(not campo.startswith("Strip[3]") for campo, _ in mixer.escritas)
+    assert "Spotify e Discord" in responder.await_args.args[1]
 
 @pytest.mark.parametrize("texto", [
     "Mude o auxiliar do PC para o fone",
@@ -175,3 +251,44 @@ async def test_auxiliar_do_pc_em_pedido_falado_pelo_celular(desk_audio, texto):
 ])
 def test_reparo_de_ditado_so_aceita_ordem_completa(texto):
     assert ordens_audio.interpretar_por_nome(texto) is None
+
+@pytest.mark.parametrize("texto", [
+    "Mude o som do Principal pra TV",
+    "Pode jogar o som do Principal na TV?",
+    "Principal pra TV",
+    "Bota o Input principal na televisão",
+])
+async def test_principal_em_linguagem_casual(desk_audio, texto):
+    mixer, _, responder = desk_audio
+    mixer.parametros["Strip[3].A3"] = 0
+    mixer.parametros["Strip[3].A1"] = 1
+    evento = comando(texto).clonar(origem=OrigemEvento.ANDROID,
+                                   metadados={"dispositivo_origem": "MOBILE", "canal_origem": "voz"})
+    await AgenteReflexo().processar(evento)
+    assert mixer.escritas == [("Strip[3].A3", 1), ("Strip[3].A1", 0)]
+    assert "Principal" in responder.await_args.args[1]
+    assert not responder.await_args.kwargs.get("pergunta")
+
+
+@pytest.mark.parametrize(("texto", "operacao", "valor"), [
+    ("Deixa o Principal no mudo", "mudo_mixer", 1),
+    ("Tira o Principal do mudo", "mudo_mixer", 0),
+    ("Abaixa um pouco o volume do Principal", "ajustar_ganho_mixer", -2),
+    ("Sobe o volume do Auxiliar um pouco", "ajustar_ganho_mixer", 2),
+    ("Onde está saindo o Principal do PC?", "ler_mixer", None),
+])
+def test_controles_casuais_do_mixer(texto, operacao, valor):
+    interpretacao = ordens_audio.interpretar_por_nome(texto)
+    assert interpretacao["operacao"] == operacao
+    assert interpretacao.get("valor") == valor
+
+
+async def test_adiciona_e_remove_rota_sem_mexer_nas_outras(desk_audio):
+    mixer, _, _ = desk_audio
+    mixer.parametros["Strip[3].A3"] = 0
+    mixer.parametros["Strip[3].A1"] = 1
+    agente = AgenteReflexo()
+    await agente.processar(comando("Adicione a TV no Principal"))
+    await agente.processar(comando("Tire o Principal da TV"))
+    assert mixer.escritas == [("Strip[3].A3", 1), ("Strip[3].A3", 0)]
+    assert mixer.ler("Strip[3].A1") == 1

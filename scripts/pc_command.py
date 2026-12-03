@@ -8,6 +8,12 @@ from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 def executar(comando, parametro, service=None):
+    if comando == 'retomar_player':
+        from servicos.retomada_media import retomar_sessao
+        status = retomar_sessao(parametro)
+        if status not in {'aceito', 'ja_tocando'}:
+            raise RuntimeError('A sessao de midia nao confirmou a reproducao.')
+        return {'status': status}
     if comando == 'audio_controle':
         from servicos.controle_audio import executar_audio
         return executar_audio(json.loads(parametro), service)

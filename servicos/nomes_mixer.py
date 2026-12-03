@@ -9,11 +9,11 @@ VIRTUAIS = ('ENTRADA4', 'ENTRADA5')
 ALVOS_MIXER = {**{saida: f'Bus[{i}]' for i, saida in enumerate(SAIDAS)},
                **{f'ENTRADA{i + 1}': f'Strip[{i}]' for i in range(5)}}
 NOMES = {
-    'ENTRADA4': ('Principal', 'Voicemeeter Input', 'Voicemeeter VAIO', 'VAIO', 'canal principal'),
-    'ENTRADA5': ('Auxiliar', 'Voicemeeter AUX Input', 'Voicemeeter AUX', 'AUX Input', 'AUX', 'canal auxiliar'),
+    'ENTRADA4': ('Principal', 'Voicemeeter Input', 'Voicemeeter VAIO', 'VAIO', 'canal principal', 'entrada principal', 'input principal', 'input'),
+    'ENTRADA5': ('Auxiliar', 'Voicemeeter AUX Input', 'Voicemeeter AUX', 'AUX Input', 'AUX', 'canal auxiliar', 'canal aux', 'entrada auxiliar', 'entrada aux'),
     'A1': ('Fone', 'Headset', 'Fone de ouvido'),
-    'A2': ('Echo Dot', 'Alexa'),
-    'A3': ('Samsung',),
+    'A2': ('Echo Dot', 'Alexa', 'Echo'),
+    'A3': ('Samsung', 'TV', 'televisao', 'TV Samsung'),
 }
 
 
@@ -24,11 +24,14 @@ def nome_falado(texto):
 
 
 def localizar_nome(texto, catalogo=None):
-    nome = nome_falado(texto)
+    nome = re.sub(r'\s+d[oe] (?:(?:meu|seu|este|esse) )?(?:pc|computador|desktop|windows|notebook)$', '', nome_falado(texto))
     codigo = re.fullmatch(r'(?:(?:saida|bus)\s*)?([ab])\s*([1-3])', nome)
     if codigo:
         alvo = (codigo[1] + codigo[2]).upper()
         return alvo if alvo in SAIDAS else None
+    ordinal = re.fullmatch(r'(primeir|segund|terceir|quart|quint)[ao] (?:canal|entrada)', nome)
+    if ordinal:
+        return f'ENTRADA{("primeir", "segund", "terceir", "quart", "quint").index(ordinal[1]) + 1}'
     canal = re.fullmatch(r'(?:canal|entrada)\s*([1-5])', nome)
     if canal:
         return f'ENTRADA{canal[1]}'
