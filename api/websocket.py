@@ -11,6 +11,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from servicos.confirmacao_pc import ConfirmacoesPC
 from servicos.ponte_ia_pc import ponte_ia_pc
 from servicos.ponte_celular import PonteCelular
+from servicos.ponte_passagem import PontePassagem
 
 logger = logging.getLogger("WebSocket")
 router = APIRouter()
@@ -26,6 +27,7 @@ class GerenciadorNotificacoes:
         self._capacidades = {}
         self._pedidos_casa = {}
         self.controle_celular = PonteCelular()
+        self.passagem = PontePassagem()
 
     async def executar_celular(self, acao, parametros):
         ws = self.mobile_client
@@ -152,6 +154,7 @@ class GerenciadorNotificacoes:
     def desconectar(self, websocket: WebSocket):
         ponte_ia_pc.desconectar(websocket)
         self.controle_celular.desconectar(websocket)
+        self.passagem.desconectar(websocket)
         self._capacidades.pop(websocket, None)
         for ponte, _, futuro in tuple(self._pedidos_casa.values()):
             if ponte is websocket and not futuro.done():
@@ -330,7 +333,17 @@ async def websocket_endpoint(websocket: WebSocket):
                     continue
                 
                 # Roteamento de comandos entre dispositivos (Relé)
-                if tipo == 'CELULAR_RESULTADO':
+                if tipo in {'PASSAGEM_OFERECER', 'PASSAGEM_RECEBIDA'}:
+                    if websocket is central_alertas.pc_master and websocket in central_alertas._capacidades:
+                        destino = central_alertas.mobile_client
+                    elif websocket is central_alertas.mobile_client and websocket in central_alertas._capacidades:
+                        destino = central_alertas.pc_master
+                    else:
+                        continue
+                    if destino not in central_alertas._capacidades:
+                        destino = None
+                    await central_alertas.passagem.receber(websocket, destino, msg, central_alertas._enviar_direto)
+                elif tipo == 'CELULAR_RESULTADO':
                     if websocket is central_alertas.mobile_client:
                         central_alertas.controle_celular.confirmar(websocket, msg)
                 elif tipo == 'IA_RESULTADO':
