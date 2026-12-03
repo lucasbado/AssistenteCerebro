@@ -88,6 +88,9 @@ export default function DesktopInterface(p: Props) {
   const page = pages.find(item => item.id === p.page)!;
   const status = phases[p.phase];
   const talking = ['listening', 'thinking', 'speaking'].includes(p.phase);
+  const core = coreState(p.phase, p.thinking, p.notice?.kind === 'error',
+    p.notice?.kind === 'success', p.focusMode && !talking && !p.thinking && p.notice?.kind !== 'error');
+  const coreInConversation = p.page === 'chat' && p.messages.length === 0;
   const policyDisabled = p.policyBusy || p.policyLoading || !!p.policyError;
   return <main className="desktop-shell" data-focus={p.focusMode && !talking && !p.thinking} data-phase={p.thinking ? 'thinking' : p.phase}
     style={{ '--ollie-location': pages.findIndex(item => item.id === p.page), '--voice-level': 1 + Math.min(1, p.level * 8) } as React.CSSProperties}>
@@ -99,7 +102,7 @@ export default function DesktopInterface(p: Props) {
         aria-current={p.page === item.id ? 'page' : undefined} aria-label={item.label} title={item.label} onClick={() => p.onPage(item.id)}>
         <item.icon size={19} /><span>{item.label}</span>{p.page === item.id && <ChevronRight size={14} className="nav-chevron" />}
       </button>)}</nav>
-      <div className="sidebar-presence"><LivingCore state={coreState(p.phase, p.thinking, p.notice?.kind === 'error', p.notice?.kind === 'success', p.focusMode && !talking && !p.thinking && p.notice?.kind !== 'error')} level={p.level} speaking={p.phase === 'speaking'} />
+      <div className="sidebar-presence"> {!coreInConversation && <LivingCore state={core} level={p.level} speaking={p.phase === 'speaking'} />}
         <strong>{p.phase === 'listening' ? 'Estou ouvindo.' : p.phase === 'speaking' ? 'Estou falando.' : p.thinking ? 'Estou pensando.' : p.focusMode ? 'Modo Foco ativo.' : 'Por aqui, com você.'}</strong>
         <p>{p.connected ? 'Seu computador conectado à Ollie.' : 'Aguardando conexão com a Ollie.'}</p>
       </div>
@@ -130,6 +133,7 @@ export default function DesktopInterface(p: Props) {
           </div>
           <div className="conversation-history" ref={chatScroll} onScroll={e => { const el = e.currentTarget; stickChat.current = el.scrollHeight - el.scrollTop - el.clientHeight < 70; }}>
             {p.messages.length === 0 && <div className="conversation-empty">
+              {core !== 'absent' && <LivingCore state={core} level={p.level} speaking={p.phase === 'speaking'} />}
               <p className="eyebrow">UMA CONVERSA COMEÇA AQUI</p><h2>O que vamos fazer?</h2><p>Peça ajuda, dê um comando ou traga uma ideia.<br />A Ollie está aqui para acompanhar você.</p>
               <div className="conversation-suggestions">{(p.connected ? ['Como está a luz do quarto?', 'Abra o YouTube no PC', 'Comandos locais'] : ['Como está o PC?', 'Que horas são?', 'Comandos locais']).map(text =>
                 <button key={text} onClick={() => { p.onDraft(text); p.inputRef.current?.focus(); }}>{text}<ArrowUpRight size={14} /></button>)}</div>

@@ -32,3 +32,5 @@
 @media(prefers-reduced-motion:reduce) {
  .living-core,.living-core-matter,.living-core-seam { animation:none!important; transition:none!important; scale:1!important; }
 }
+.conversation-empty > .living-core { --core-size:clamp(112px,17vh,170px); margin-bottom:12px; }
+.conversation-empty > .living-core .living-core-matter { box-shadow:inset 0 0 0 1px #ffffff34,inset -10px -12px 28px #090b107a,0 0 45px color-mix(in srgb,var(--core-accent) 22%,transparent); }
