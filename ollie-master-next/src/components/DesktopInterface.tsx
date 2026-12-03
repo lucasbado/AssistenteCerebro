@@ -36,6 +36,7 @@ type Props = {
   onPolicy: (value: InterventionPolicy) => void; onRefreshPolicy: () => void;
   routines: { nome: string; justificativa?: string; pode_ativar?: boolean; problemas?: string[] }[]; routinesLoading: boolean; routinesError: string; routineBusy: string | null;
   onRefreshRoutines: () => void; onApprove: (name: string) => void; onReject: (name: string) => void;
+  focusMode: boolean; onToggleFocus: () => void;
   notice: { text: string; kind: 'error' | 'success' } | null; onDismissNotice: () => void;
 };
 
@@ -88,7 +89,7 @@ export default function DesktopInterface(p: Props) {
   const status = phases[p.phase];
   const talking = ['listening', 'thinking', 'speaking'].includes(p.phase);
   const policyDisabled = p.policyBusy || p.policyLoading || !!p.policyError;
-  return <main className="desktop-shell" data-phase={p.thinking ? 'thinking' : p.phase}
+  return <main className="desktop-shell" data-focus={p.focusMode && !talking && !p.thinking} data-phase={p.thinking ? 'thinking' : p.phase}
     style={{ '--ollie-location': pages.findIndex(item => item.id === p.page), '--voice-level': 1 + Math.min(1, p.level * 8) } as React.CSSProperties}>
     <div className="desktop-current" aria-hidden="true"><i /><i /><i /></div>
     <a className="skip-link" href="#desktop-content">Ir para o conteúdo</a>
@@ -98,8 +99,8 @@ export default function DesktopInterface(p: Props) {
         aria-current={p.page === item.id ? 'page' : undefined} aria-label={item.label} title={item.label} onClick={() => p.onPage(item.id)}>
         <item.icon size={19} /><span>{item.label}</span>{p.page === item.id && <ChevronRight size={14} className="nav-chevron" />}
       </button>)}</nav>
-      <div className="sidebar-presence"><LivingCore state={coreState(p.phase, p.thinking, p.notice?.kind === 'error')} level={p.level} speaking={p.phase === 'speaking'} />
-        <strong>{p.phase === 'listening' ? 'Estou ouvindo.' : p.phase === 'speaking' ? 'Estou falando.' : p.thinking ? 'Estou pensando.' : 'Por aqui, com você.'}</strong>
+      <div className="sidebar-presence"><LivingCore state={coreState(p.phase, p.thinking, p.notice?.kind === 'error', p.notice?.kind === 'success', p.focusMode && !talking && !p.thinking && p.notice?.kind !== 'error')} level={p.level} speaking={p.phase === 'speaking'} />
+        <strong>{p.phase === 'listening' ? 'Estou ouvindo.' : p.phase === 'speaking' ? 'Estou falando.' : p.thinking ? 'Estou pensando.' : p.focusMode ? 'Modo Foco ativo.' : 'Por aqui, com você.'}</strong>
         <p>{p.connected ? 'Seu computador conectado à Ollie.' : 'Aguardando conexão com a Ollie.'}</p>
       </div>
       <div className="sidebar-footer"><Monitor size={15} /><span>Este computador</span><span className={`status-dot ${p.connected ? 'connected' : ''}`} /></div>
@@ -107,10 +108,10 @@ export default function DesktopInterface(p: Props) {
 
     <div className="desktop-workspace">
       <header className="desktop-header"><div><h1>{page.label}</h1><p className="page-subtitle">{page.subtitle}</p></div>
-        <div className="header-connection"><span className={`connection-label ${p.connected ? '' : 'is-offline'}`} role="status"><span className={`status-dot ${p.connected ? 'connected' : ''}`} />{p.connected ? 'Conectada' : 'Sem conexão'}</span>
+        <div className="header-connection"><button type="button" className="button button-subtle" aria-pressed={p.focusMode} onClick={p.onToggleFocus}>Foco</button><span className={`connection-label ${p.connected ? '' : 'is-offline'}`} role="status"><span className={`status-dot ${p.connected ? 'connected' : ''}`} />{p.connected ? 'Conectada' : 'Sem conexão'}</span>
           <button className="icon-button" onClick={p.onReconnect} aria-label="Reconectar à Ollie" title="Reconectar à Ollie"><RefreshCw size={17} /></button></div>
       </header>
-      {p.notice && <div className={`desktop-notice ${p.notice.kind}`} role={p.notice.kind === 'error' ? 'alert' : 'status'}>
+      {p.notice && <div className={`desktop-notice ${p.notice.kind}`} data-attention={p.notice.kind === 'success'} role={p.notice.kind === 'error' ? 'alert' : 'status'}>
         {p.notice.kind === 'error' ? <CircleAlert size={18} /> : <Check size={18} />}<span>{p.notice.text}</span>
         <button className="icon-button" onClick={p.onDismissNotice} aria-label="Dispensar aviso"><X size={16} /></button>
       </div>}

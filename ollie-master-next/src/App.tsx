@@ -58,6 +58,14 @@ export default function App() {
     const subscription = listen<boolean>('desktop-island', event => setIsland(event.payload));
     return () => { void subscription.then(dispose => dispose()); };
   }, []);
+  const [focusMode, setFocusMode] = useState(() => localStorage.getItem('ollie.focusMode') === 'true');
+  const focusRef = useRef(focusMode);
+  const toggleFocus = () => {
+    const enabled = !focusRef.current;
+    focusRef.current = enabled;
+    setFocusMode(enabled);
+    localStorage.setItem('ollie.focusMode', String(enabled));
+  };
   const [page, setPage] = useState<DesktopPage>('chat');
   const [messages, setMessages] = useState<DesktopMessage[]>([]);
   const [notice, setNotice] = useState<{ text: string; kind: 'error' | 'success' } | null>(null);
@@ -114,7 +122,7 @@ export default function App() {
     phase: phase => setListeningPhase(phase),
     partial: setHeardText,
     level: setMicrophoneLevel,
-    wake: source => { if (source === 'phrase') void invoke('reveal_voice_surface').catch(() => {}); setPage('chat'); addLog('Pode falar seu comando.', 'text-neon-cyan'); },
+    wake: source => { if (source === 'phrase' && focusRef.current) { void listening.current?.cancel(); return; } if (source === 'phrase') void invoke('reveal_voice_surface').catch(() => {}); setPage('chat'); addLog('Pode falar seu comando.', 'text-neon-cyan'); },
     error: message => { addLog(`Voz: ${message}`, 'text-neon-orange'); setNotice({ text: message, kind: 'error' }); },
   });
 
@@ -735,15 +743,17 @@ export default function App() {
     const reply = [...messages].reverse().find(message => message.role === 'ollie');
     const phase = listeningPhase === 'listening' ? 'listening'
       : mood === 'thinking' ? 'thinking' : listeningPhase === 'speaking' ? 'speaking' : 'ready';
-    const response = notice?.text || (phase === 'listening' ? heardText : reply?.text);
+    const visibleNotice = focusMode && notice?.kind === 'success' ? null : notice;
+    const response = visibleNotice?.text || (phase === 'listening' ? heardText : reply?.text);
     return <main className="ollie-island" data-phase={phase} style={{ '--voice-level': 1 + Math.min(1, microphoneLevel * 8) } as React.CSSProperties} onKeyDown={event => {
       if (event.key === 'Escape') void invoke('hide_desktop_island');
     }}>
       <div className="ollie-shell">
         <header>
-          <LivingCore state={coreState(listeningPhase, mood === 'thinking', notice?.kind === 'error')} level={microphoneLevel} speaking={phase === 'speaking'} />
+          <LivingCore state={coreState(listeningPhase, mood === 'thinking', notice?.kind === 'error', visibleNotice?.kind === 'success', focusMode && phase === 'ready' && notice?.kind !== 'error')} level={microphoneLevel} speaking={phase === 'speaking'} />
           <strong>Ollie</strong>
           <span className="ollie-state" aria-live="polite">{{ready:'', listening:'Ouvindo', thinking:'Pensando', speaking:'Falando'}[phase]}</span>
+          <button type="button" aria-pressed={focusMode} onClick={toggleFocus}>Foco</button>
           <button title="Abrir central" aria-label="Abrir central" onClick={() => void invoke('desktop_island', { compact: false })}>↗</button>
           <button title="Ocultar" aria-label="Ocultar Ollie" onClick={() => void invoke('hide_desktop_island')}>×</button>
         </header>
@@ -791,6 +801,7 @@ export default function App() {
     onPolicy={value => void updatePolicy(value)} onRefreshPolicy={() => void fetchPolicy()}
     routines={discoveredRoutines} routinesLoading={routinesLoading} routinesError={routinesError} routineBusy={routineBusy}
     onRefreshRoutines={() => void fetchDiscovered()} onApprove={name => void approveRoutine(name)} onReject={name => void rejectRoutine(name)}
-    notice={notice} onDismissNotice={() => setNotice(null)}
+    focusMode={focusMode} onToggleFocus={toggleFocus}
+    notice={focusMode && notice?.kind === 'success' ? null : notice} onDismissNotice={() => setNotice(null)}
   />;
 }
