@@ -1,3 +1,4 @@
+import { LivingCore, coreState } from './components/LivingCore';
 import './island.css';
 import { useState, useEffect, useRef } from 'react';
 import DesktopInterface, { type DesktopPage, type DesktopMessage, type InterventionPolicy } from './components/DesktopInterface';
@@ -740,7 +741,7 @@ export default function App() {
     }}>
       <div className="ollie-shell">
         <header>
-          <span className="ollie-signal" aria-hidden="true"><i /><i /><i /></span>
+          <LivingCore state={coreState(listeningPhase, mood === 'thinking', notice?.kind === 'error')} level={microphoneLevel} speaking={phase === 'speaking'} />
           <strong>Ollie</strong>
           <span className="ollie-state" aria-live="polite">{{ready:'', listening:'Ouvindo', thinking:'Pensando', speaking:'Falando'}[phase]}</span>
           <button title="Abrir central" aria-label="Abrir central" onClick={() => void invoke('desktop_island', { compact: false })}>↗</button>

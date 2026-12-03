@@ -1,3 +1,4 @@
+import { LivingCore, coreState } from './LivingCore';
 import './desktopFlow.css';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import AgendaPanel, { type AgendaAction } from './AgendaPanel';
@@ -97,8 +98,8 @@ export default function DesktopInterface(p: Props) {
         aria-current={p.page === item.id ? 'page' : undefined} aria-label={item.label} title={item.label} onClick={() => p.onPage(item.id)}>
         <item.icon size={19} /><span>{item.label}</span>{p.page === item.id && <ChevronRight size={14} className="nav-chevron" />}
       </button>)}</nav>
-      <div className="sidebar-presence"><div className={`presence-orb ${talking ? 'orb-active' : ''}`} aria-hidden="true"><span /></div>
-        <strong>{p.phase === 'listening' ? 'Estou ouvindo.' : p.phase === 'speaking' ? 'Vamos conversar.' : 'Por aqui, com você.'}</strong>
+      <div className="sidebar-presence"><LivingCore state={coreState(p.phase, p.thinking, p.notice?.kind === 'error')} level={p.level} speaking={p.phase === 'speaking'} />
+        <strong>{p.phase === 'listening' ? 'Estou ouvindo.' : p.phase === 'speaking' ? 'Estou falando.' : p.thinking ? 'Estou pensando.' : 'Por aqui, com você.'}</strong>
         <p>{p.connected ? 'Seu computador conectado à Ollie.' : 'Aguardando conexão com a Ollie.'}</p>
       </div>
       <div className="sidebar-footer"><Monitor size={15} /><span>Este computador</span><span className={`status-dot ${p.connected ? 'connected' : ''}`} /></div>
@@ -127,7 +128,7 @@ export default function DesktopInterface(p: Props) {
             <button className="icon-button" onClick={() => p.onPage('computer')} aria-label="Configurar microfone" title="Configurar microfone"><Settings2 size={18} /></button>
           </div>
           <div className="conversation-history" ref={chatScroll} onScroll={e => { const el = e.currentTarget; stickChat.current = el.scrollHeight - el.scrollTop - el.clientHeight < 70; }}>
-            {p.messages.length === 0 && <div className="conversation-empty"><div className="empty-emblem" aria-hidden="true"><Sparkles size={29} /></div>
+            {p.messages.length === 0 && <div className="conversation-empty">
               <p className="eyebrow">UMA CONVERSA COMEÇA AQUI</p><h2>O que vamos fazer?</h2><p>Peça ajuda, dê um comando ou traga uma ideia.<br />A Ollie está aqui para acompanhar você.</p>
               <div className="conversation-suggestions">{(p.connected ? ['Como está a luz do quarto?', 'Abra o YouTube no PC', 'Comandos locais'] : ['Como está o PC?', 'Que horas são?', 'Comandos locais']).map(text =>
                 <button key={text} onClick={() => { p.onDraft(text); p.inputRef.current?.focus(); }}>{text}<ArrowUpRight size={14} /></button>)}</div>

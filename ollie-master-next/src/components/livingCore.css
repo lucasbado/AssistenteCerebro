@@ -1,0 +1,34 @@
+.living-core {
+  --core-accent: var(--flow, var(--accent, #b5a2ff));
+  --core-size: 64px;
+  display:inline-grid; place-items:center; position:relative; flex:none;
+  width:var(--core-size); height:var(--core-size);
+  transition:opacity 220ms ease, scale 240ms cubic-bezier(.2,.8,.2,1);
+}
+.living-core-matter {
+  width:82%; height:84%; position:relative; border-radius:48% 52% 57% 43% / 59% 39% 61% 41%;
+  background:radial-gradient(ellipse at 31% 22%,color-mix(in srgb,var(--core-accent) 83%,white),transparent 42%),
+    radial-gradient(ellipse at 72% 70%,color-mix(in srgb,var(--core-accent) 62%,#11151f),#11151f 80%);
+  box-shadow:inset 0 0 0 1px #ffffff26, inset -4px -5px 12px #090b1066;
+  animation:core-breathe 5.6s ease-in-out infinite alternate;
+  transition:border-radius 420ms cubic-bezier(.2,.8,.2,1), filter 420ms ease;
+}
+.living-core-seam { position:absolute; inset:23% 14%; border:1px solid #f1f5f966; border-radius:44% 56% 54% 46%; rotate:-24deg; transition:border-radius .42s,rotate .42s; }
+.living-core[data-state=listening] { scale:calc(1 + var(--core-amplitude) * .12); }
+.living-core[data-state=listening] .living-core-matter { animation:core-wave 1.2s ease-in-out infinite alternate; }
+.living-core[data-state=thinking] .living-core-matter { border-radius:24% 47% 24% 47%; animation:core-turn 3.2s linear infinite; }
+.living-core[data-state=thinking] .living-core-seam { border-radius:14%; rotate:44deg; }
+.living-core[data-state=proactive] .living-core-matter { animation:core-breathe .54s ease both; }
+.living-core[data-state=failure] .living-core-matter { filter:saturate(.35); animation:none; }
+.living-core[data-state=failure] .living-core-seam { border-right-color:transparent; border-top-color:#f3a8a4; }
+.living-core[data-state=absent] { opacity:0; scale:.94; visibility:hidden; }
+.living-core[data-state=absent] .living-core-matter { animation:none; }
+.living-core[data-state=idle][data-speaking=true] .living-core-matter { animation:core-wave 1.8s ease-in-out infinite alternate; }
+.ollie-island .living-core { --core-size:26px; }
+.conversation-empty > .living-core { --core-size:96px; }
+@keyframes core-breathe { from { transform:scale(.97) rotate(-4deg); } to { transform:scale(1.03) rotate(5deg); } }
+@keyframes core-wave { from { transform:scale(.94,1.06) rotate(-8deg); } to { transform:scale(1.05,.94) rotate(8deg); } }
+@keyframes core-turn { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) {
+ .living-core,.living-core-matter,.living-core-seam { animation:none!important; transition:none!important; scale:1!important; }
+}
