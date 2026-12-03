@@ -1,0 +1,50 @@
+.ollie-island { --ink:#f5f8ff; --accent:#a0f0da; height:100vh; padding:9px; box-sizing:border-box; color:var(--ink); font:14px "Segoe UI",sans-serif; background:transparent; }
+.ollie-island[data-phase=listening] { --accent:#73eaff; }
+.ollie-island[data-phase=thinking] { --accent:#d6acff; }
+.ollie-island[data-phase=speaking] { --accent:#ffcca7; }
+.ollie-shell { position:relative; isolation:isolate; overflow:hidden; padding:9px 13px 11px; border:1px solid #d3eeff2b; border-radius:30px; background:#101521; box-shadow:0 8px 22px #0008; transition:border-radius .45s cubic-bezier(.2,.8,.2,1),border-color .45s; }
+.ollie-shell:focus-within { border-color:color-mix(in srgb,var(--accent) 45%,transparent); }
+.ollie-shell:has([data-open=true]) { border-radius:24px; }
+.ollie-shell::before { content:""; position:absolute; z-index:-1; inset:-110% -15%; background:radial-gradient(ellipse at 33% 39%,var(--accent),transparent 39%),radial-gradient(ellipse at 75% 58%,#7b63fa,transparent 43%); opacity:.22; animation:ollie-flow 9s ease-in-out infinite alternate; transition:background .4s,opacity .4s; }
+.ollie-island:not([data-phase=ready]) .ollie-shell::before { opacity:.43; }
+@keyframes ollie-flow { from { transform:translate(-15%,-8%) rotate(-8deg); } to { transform:translate(16%,9%) rotate(12deg); } }
+.ollie-island header,.ollie-island form { display:flex; align-items:center; gap:8px; }
+.ollie-island header { padding:0 1px 6px; }
+.ollie-island header strong { font-size:16px; font-weight:650; }
+.ollie-state { color:var(--accent); flex:1; font-size:12px; }
+.ollie-signal { display:flex; align-items:center; justify-content:center; gap:2px; width:24px; height:24px; }
+.ollie-signal i { width:3px; height:10px; border-radius:8px; background:var(--accent); box-shadow:0 0 10px var(--accent); animation:ollie-wave 1.5s ease-in-out infinite alternate; transform-origin:center; }
+.ollie-signal i:nth-child(2){height:17px; animation-delay:-.5s}.ollie-signal i:nth-child(3){animation-delay:-1s}
+.ollie-island[data-phase=ready] .ollie-signal i { animation-duration:2.8s; }
+@keyframes ollie-wave { from { transform:scaleY(.55); } to { transform:scaleY(1.25); } }
+.ollie-island form { border-radius:20px; padding:4px; background:#05081580; border:1px solid #ffffff18; }
+.ollie-island button,.ollie-island input { border:0; border-radius:16px; padding:6px 10px; background:transparent; color:inherit; }
+.ollie-island button { cursor:pointer; transition:background .2s,transform .2s; }
+.ollie-island button:hover:not(:disabled) { background:#ffffff25; }
+.ollie-island button:active:not(:disabled) { transform:scale(.89); }
+.ollie-island button:disabled { opacity:.4; cursor:default; }
+.ollie-island .ollie-send { background:var(--accent); color:#102022; font-weight:800; }
+.ollie-island input { flex:1; min-width:0; outline:none; }
+.ollie-island input::placeholder { color:#c9d7e5a8; }
+.ollie-response { display:grid; grid-template-rows:0fr; opacity:0; transition:grid-template-rows .48s cubic-bezier(.2,.8,.2,1),opacity .28s; }
+.ollie-response[data-open=true] { grid-template-rows:1fr; opacity:1; }
+.ollie-island-reply { min-height:0; max-height:71px; overflow:auto; padding-inline:9px; color:#dbe7f1; white-space:pre-wrap; }
+.ollie-response[data-open=true] .ollie-island-reply { margin-top:9px; }
+@media(prefers-reduced-motion:reduce){ .ollie-island *, .ollie-shell::before { animation:none!important; transition:none!important; } }
+
+/* Clear the WebView canvas whenever the compact surface is mounted. */
+html:has(.ollie-island), body:has(.ollie-island), #root:has(.ollie-island) {
+  background: transparent !important;
+  min-width: 0;
+}
+.ollie-shell { animation: ollie-arrive .34s cubic-bezier(.18,.85,.24,1) both; transform-origin: top center; }
+@keyframes ollie-arrive {
+  from { opacity: 0; transform: translateY(-8px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.ollie-island { padding: 7px clamp(6px, 2.4vw, 12px) 14px; }
+.ollie-shell { padding-inline: clamp(8px, 2.5vw, 14px); }
+.ollie-island .ollie-send { transition: opacity .2s, transform .2s, background-color .35s; }
+.ollie-response[data-open=true] .ollie-island-reply { overscroll-behavior: contain; }
+@media(prefers-reduced-motion:reduce) { .ollie-shell { animation:none; } }
+.ollie-island[data-phase=listening] .ollie-signal { transform:scaleY(var(--voice-level,1)); transition:transform 100ms ease-out; }

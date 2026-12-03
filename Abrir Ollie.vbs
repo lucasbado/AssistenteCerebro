@@ -1,9 +1,17 @@
 Option Explicit
-Dim shell, fs, raiz, app, url, http, pronta, tentativa
+Dim shell, fs, raiz, app, devApp, url, http, pronta, tentativa
 Set shell = CreateObject("WScript.Shell")
 Set fs = CreateObject("Scripting.FileSystemObject")
 raiz = fs.GetParentFolderName(WScript.ScriptFullName)
 app = raiz & "\ollie-master-next\src-tauri\target\release\ollie-master-next.exe"
+devApp = raiz & "\ollie-master-next\src-tauri\target\debug\ollie-master-next.exe"
+If fs.FileExists(devApp) Then
+  If Not fs.FileExists(app) Then
+    app = devApp
+  ElseIf fs.GetFile(devApp).DateLastModified > fs.GetFile(app).DateLastModified Then
+    app = devApp
+  End If
+End If
 url = "http://127.0.0.1:1420/"
 If Not fs.FileExists(app) Then
   MsgBox "O executável da Ollie não foi encontrado: " & app, vbExclamation, "Ollie"

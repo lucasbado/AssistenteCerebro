@@ -6,6 +6,7 @@ from servicos.interface_pc import (
     COMANDOS_OBSERVACAO_PC, parametros_acionar_controle,
 )
 from servicos.ordens_pc import COMANDOS_JANELAS
+from servicos.inventario_pc import COMANDOS_INVENTARIO, consultar_programas
 
 
 MACROS_PC = {
@@ -21,7 +22,7 @@ COMANDOS_ENERGIA = {'bloquear_pc': 'bloquear_pc', 'dormir_pc': 'dormir_pc', 'sus
                     'hibernar_pc': 'hibernar_pc', 'desligar_pc': 'desligar_pc', 'reiniciar_pc': 'reiniciar_pc'}
 COMANDOS_SPOTIFY = {'spotify_next': 'spotify_next', 'spotify_prev': 'spotify_prev',
                      'spotify_play_pause': 'spotify_pause', 'spotify_like': 'spotify_like'}
-COMANDOS_COMPARTILHADOS = (COMANDOS_ARQUIVOS | COMANDOS_JANELAS | COMANDOS_INTERFACE_EXPLICITOS | MACROS_PC.keys() | COMANDOS_MOUSE
+COMANDOS_COMPARTILHADOS = (COMANDOS_INVENTARIO | COMANDOS_ARQUIVOS | COMANDOS_JANELAS | COMANDOS_INTERFACE_EXPLICITOS | MACROS_PC.keys() | COMANDOS_MOUSE
                            | COMANDOS_ENERGIA.keys() | COMANDOS_SPOTIFY.keys() | {'executar_macro', 'macro', 'system_status'})
 
 
@@ -52,6 +53,8 @@ def _inteiro(valor, minimo, maximo):
 
 
 def executar_compartilhado(comando, parametro, service):
+    if comando in COMANDOS_INVENTARIO:
+        return consultar_programas(comando, parametro)
     if comando in COMANDOS_ARQUIVOS:
         return executar_arquivo(comando, parametro, service)
     if comando == 'system_status':

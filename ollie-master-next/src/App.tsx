@@ -1,3 +1,4 @@
+import './island.css';
 import { useState, useEffect, useRef } from 'react';
 import DesktopInterface, { type DesktopPage, type DesktopMessage, type InterventionPolicy } from './components/DesktopInterface';
 import { invoke } from "@tauri-apps/api/core";
@@ -51,6 +52,11 @@ interface WindowUpdate {
 }
 
 export default function App() {
+  const [island, setIsland] = useState(false);
+  useEffect(() => {
+    const subscription = listen<boolean>('desktop-island', event => setIsland(event.payload));
+    return () => { void subscription.then(dispose => dispose()); };
+  }, []);
   const [page, setPage] = useState<DesktopPage>('chat');
   const [messages, setMessages] = useState<DesktopMessage[]>([]);
   const [notice, setNotice] = useState<{ text: string; kind: 'error' | 'success' } | null>(null);
@@ -107,7 +113,7 @@ export default function App() {
     phase: phase => setListeningPhase(phase),
     partial: setHeardText,
     level: setMicrophoneLevel,
-    wake: () => { setPage('chat'); addLog('Pode falar seu comando.', 'text-neon-cyan'); },
+    wake: source => { if (source === 'phrase') void invoke('reveal_voice_surface').catch(() => {}); setPage('chat'); addLog('Pode falar seu comando.', 'text-neon-cyan'); },
     error: message => { addLog(`Voz: ${message}`, 'text-neon-orange'); setNotice({ text: message, kind: 'error' }); },
   });
 
@@ -468,7 +474,7 @@ export default function App() {
     const local = localReply(text);
     if (local) {
       setChatInput(''); setNotice(null);
-      void local.then(async reply => { if (voiceEnabledRef.current) await listening.current!.speakExternal(reply, true); }).catch(() =>
+      void local.then(async reply => { if (voiceEnabledRef.current) await listening.current!.speakExternal(reply); }).catch(() =>
         addLog('A resposta está no chat. A voz está indisponível.', 'text-neon-orange'));
       return;
     }
@@ -673,12 +679,16 @@ export default function App() {
           }
         };
 
-        ws.onclose = () => {
+        ws.onclose = event => {
           window.clearInterval(aiProbeTimer);
           for (const request of pendingVoice.current.values()) request.reject(new Error('A conexão com a Ollie foi interrompida.'));
           isConnecting = false;
-          if (!isComponentMounted) return;
+          if (!isComponentMounted || activeSocket !== ws) return;
           setIsConnected(false); setMood('idle');
+          if (event.code === 1001 && event.reason === "New master session started") {
+            addLog("Outra janela da Ollie assumiu a conexão do PC.", "text-neon-orange");
+            return;
+          }
           addLog("❌ Falha de link: Cloud connection lost.", "text-red-400");
           clearTimeout(reconnectTimeout);
           reconnectTimeout = window.setTimeout(setupWS, 10000); // Aumentado para 10s para evitar spam
@@ -720,6 +730,34 @@ export default function App() {
     };
   }, []);
 
+  if (island) {
+    const reply = [...messages].reverse().find(message => message.role === 'ollie');
+    const phase = listeningPhase === 'listening' ? 'listening'
+      : mood === 'thinking' ? 'thinking' : listeningPhase === 'speaking' ? 'speaking' : 'ready';
+    const response = notice?.text || (phase === 'listening' ? heardText : reply?.text);
+    return <main className="ollie-island" data-phase={phase} style={{ '--voice-level': 1 + Math.min(1, microphoneLevel * 8) } as React.CSSProperties} onKeyDown={event => {
+      if (event.key === 'Escape') void invoke('hide_desktop_island');
+    }}>
+      <div className="ollie-shell">
+        <header>
+          <span className="ollie-signal" aria-hidden="true"><i /><i /><i /></span>
+          <strong>Ollie</strong>
+          <span className="ollie-state" aria-live="polite">{{ready:'', listening:'Ouvindo', thinking:'Pensando', speaking:'Falando'}[phase]}</span>
+          <button title="Abrir central" aria-label="Abrir central" onClick={() => void invoke('desktop_island', { compact: false })}>↗</button>
+          <button title="Ocultar" aria-label="Ocultar Ollie" onClick={() => void invoke('hide_desktop_island')}>×</button>
+        </header>
+        <form onSubmit={event => { event.preventDefault(); sendChat(); }}>
+          <input autoFocus value={chatText} onChange={event => setChatInput(event.target.value)} placeholder="O que vamos fazer?" aria-label="Mensagem para Ollie" />
+          <button type="button" onClick={() => void (phase === 'listening' ? listening.current!.cancel() : listening.current!.listenNow())}>{phase === 'listening' ? 'Parar' : 'Voz'}</button>
+          <button className="ollie-send" type="submit" aria-label="Enviar" disabled={!chatText.trim() || mood === 'thinking'}>↑</button>
+        </form>
+        <div className="ollie-response" data-open={Boolean(response)}>
+          <div className="ollie-island-reply" aria-live="polite">{response}</div>
+        </div>
+      </div>
+    </main>;
+  }
+
   return <DesktopInterface
     whatsappDrafts={whatsappDrafts}
     onRemoveWhatsAppDraft={id => updateWhatsAppDrafts(whatsappDraftsRef.current.filter(item => item.id !== id))}
@@ -739,7 +777,13 @@ export default function App() {
     listeningEnabled={listening.current.enabled} phase={listeningPhase} level={microphoneLevel} heard={heardText}
     devices={inputDevices} device={inputDevice} onListening={enabled => void changeListening(enabled)}
     onDevice={device => { setInputDevice(device); inputDeviceRef.current = device; void changeListening(listening.current!.enabled, device); }}
-    onListenNow={() => { setPage('chat'); void listening.current!.listenNow(); }} onCancel={() => void listening.current!.cancel()}
+    onListenNow={() => {
+      setPage('chat');
+      void (async () => {
+        if (!listening.current!.enabled) await changeListening(true);
+        await listening.current!.listenNow();
+      })();
+    }} onCancel={() => void listening.current!.cancel()}
     onReconnect={() => reconnectRef.current()} onScan={() => void handleCommand({ comando: 'estudar_pc' })}
     onHardware={() => void handleCommand({ comando: 'inicializar_hardware' })}
     policy={policy} policyLoading={policyLoading} policyError={policyError} policyBusy={policyBusy}

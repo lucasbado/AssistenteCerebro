@@ -1,3 +1,4 @@
+import './desktopFlow.css';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import AgendaPanel, { type AgendaAction } from './AgendaPanel';
 import TasksPanel from './TasksPanel';
@@ -86,7 +87,9 @@ export default function DesktopInterface(p: Props) {
   const status = phases[p.phase];
   const talking = ['listening', 'thinking', 'speaking'].includes(p.phase);
   const policyDisabled = p.policyBusy || p.policyLoading || !!p.policyError;
-  return <main className="desktop-shell">
+  return <main className="desktop-shell" data-phase={p.thinking ? 'thinking' : p.phase}
+    style={{ '--ollie-location': pages.findIndex(item => item.id === p.page), '--voice-level': 1 + Math.min(1, p.level * 8) } as React.CSSProperties}>
+    <div className="desktop-current" aria-hidden="true"><i /><i /><i /></div>
     <a className="skip-link" href="#desktop-content">Ir para o conteúdo</a>
     <aside className="desktop-sidebar" aria-label="Navegação principal">
       <div className="desktop-brand"><span className="brand-symbol"><Sparkles size={22} /></span><div><strong>ollie<span>.</span></strong><small>presente no seu PC</small></div></div>
@@ -102,7 +105,7 @@ export default function DesktopInterface(p: Props) {
     </aside>
 
     <div className="desktop-workspace">
-      <header className="desktop-header"><div><p className="eyebrow">OLLIE / SEU ESPAÇO</p><h1>{page.label}</h1><p className="page-subtitle">{page.subtitle}</p></div>
+      <header className="desktop-header"><div><h1>{page.label}</h1><p className="page-subtitle">{page.subtitle}</p></div>
         <div className="header-connection"><span className={`connection-label ${p.connected ? '' : 'is-offline'}`} role="status"><span className={`status-dot ${p.connected ? 'connected' : ''}`} />{p.connected ? 'Conectada' : 'Sem conexão'}</span>
           <button className="icon-button" onClick={p.onReconnect} aria-label="Reconectar à Ollie" title="Reconectar à Ollie"><RefreshCw size={17} /></button></div>
       </header>
@@ -120,8 +123,6 @@ export default function DesktopInterface(p: Props) {
         {p.page === 'chat' && <section className="conversation" aria-label="Conversa com a Ollie">
           <div className={`voice-strip phase-${p.phase}`}><span className="voice-strip-icon">{p.listeningEnabled ? <Mic size={20} /> : <MicOff size={20} />}</span>
             <div className="voice-strip-copy" role="status" aria-live="polite"><strong>{status.title}</strong><span>{status.hint}</span></div>
-            {p.phase === 'wake' && <button className="button button-subtle" onClick={p.onListenNow}>Falar agora</button>}
-            {talking && <button className="button button-subtle" onClick={p.onCancel}>Cancelar</button>}
             {!p.listeningEnabled && <button className="button button-subtle" onClick={() => p.onListening(true)}>Ativar chamada</button>}
             <button className="icon-button" onClick={() => p.onPage('computer')} aria-label="Configurar microfone" title="Configurar microfone"><Settings2 size={18} /></button>
           </div>
@@ -146,7 +147,15 @@ export default function DesktopInterface(p: Props) {
             <label className="sr-only" htmlFor="ollie-message">Mensagem para a Ollie</label>
             <input id="ollie-message" ref={p.inputRef} value={p.draft} onChange={e => p.onDraft(e.target.value)} autoComplete="off" placeholder="Converse com a Ollie…" />
             <button className="icon-button" type="button" onClick={p.onToggleVoice} aria-label={p.voiceEnabled ? 'Silenciar respostas faladas' : 'Ouvir respostas faladas'} aria-pressed={p.voiceEnabled} title={p.voiceEnabled ? 'Respostas faladas ligadas' : 'Respostas faladas desligadas'}>{p.voiceEnabled ? <Volume2 size={19} /> : <VolumeX size={19} />}</button>
-            <button type="submit" className="send-button" disabled={!p.draft.trim()} aria-label="Enviar mensagem"><Send size={18} /></button>
+            {p.draft.trim()
+              ? <button type="submit" className="send-button" aria-label="Enviar mensagem"><Send size={18} /></button>
+              : <button type="button" className="send-button composer-mic"
+                  data-active={talking} onClick={talking ? p.onCancel : p.onListenNow}
+                  disabled={p.phase === 'starting' || p.phase === 'paused'}
+                  aria-label={talking ? 'Cancelar voz' : 'Falar com a Ollie'}
+                  title={talking ? 'Cancelar voz' : 'Falar com a Ollie'}>
+                  {talking ? <X size={18} /> : <Mic size={18} />}
+                </button>}
           </form>
           <div className="composer-caption"><span>Enter para enviar</span><span>{p.voiceEnabled ? 'Respostas com voz' : 'Respostas em texto'}</span></div>
         </section>}

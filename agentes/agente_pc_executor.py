@@ -97,6 +97,7 @@ class AgentePcExecutor:
         try:
             from servicos.comandos_pc import COMANDOS_COMPARTILHADOS, executar_compartilhado
             from servicos.arquivos_pc import COMANDOS_ARQUIVOS
+            from servicos.inventario_pc import COMANDOS_INVENTARIO
             if comando in COMANDOS_COMPARTILHADOS:
                 if comando == 'mouse_move':
                     param = f'{payload.get("dx", 0)},{payload.get("dy", 0)}' if 'dx' in payload or 'dy' in payload else param
@@ -107,7 +108,7 @@ class AgentePcExecutor:
                 elif comando in COMANDOS_ARQUIVOS:
                     param = payload.get('termo') or payload.get('caminho') or param
                 resultado = await asyncio.to_thread(executar_compartilhado, comando, param if param is not None else '', pc_control_service)
-                if comando in COMANDOS_ARQUIVOS | {'system_status'} and evento.metadados.get('pedido_usuario'):
+                if comando in COMANDOS_INVENTARIO | COMANDOS_ARQUIVOS | {'system_status'} and evento.metadados.get('pedido_usuario'):
                     from servicos.respostas_acoes import resumir_resultados
                     from servicos.roteamento_pedidos import responder_pedido
                     await responder_pedido(evento, resumir_resultados([{'etapa': {'alvo': 'PC', 'comando': comando},

@@ -1,0 +1,49 @@
+.desktop-shell { position: relative; isolation: isolate; --flow: #79f4d3; background: #0a1119; }
+.desktop-shell[data-phase=listening] { --flow: #70e7ff; }
+.desktop-shell[data-phase=thinking] { --flow: #c3a1ff; }
+.desktop-shell[data-phase=speaking] { --flow: #ffc09e; }
+.desktop-current { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: -1; }
+.desktop-current i { position:absolute; top: calc(8% + var(--ollie-location, 0) * 9%); left: calc(24% + var(--ollie-location, 0) * 6%); width: min(50vw,640px); height: min(40vh,315px); background: var(--flow); opacity:.21; filter:blur(65px); border-radius:48% 52% 65% 35%; transition:top .85s cubic-bezier(.2,.8,.2,1), left .85s cubic-bezier(.2,.8,.2,1), background-color .55s; animation:desktop-current 11s ease-in-out infinite alternate; }
+.desktop-current i:nth-child(2) { margin: 14vh 0 0 9vw; opacity:.19; background:#9875ff; animation-delay:-5s; }
+.desktop-current i:nth-child(3) { margin:-10vh 0 0 23vw; width:26vw; opacity:.11; animation-delay:-8s; }
+@keyframes desktop-current { to { transform:translate3d(9vw,4vh,0) rotate(-22deg) scale(1.18,.78); border-radius:66% 34% 38% 62%; } }
+.desktop-shell .desktop-workspace,.desktop-shell .desktop-header { background:transparent; }
+.desktop-shell .desktop-sidebar { background:#0a131de0; border-right:1px solid #d4edff16; }
+.desktop-shell .nav-item.selected { background:linear-gradient(105deg,color-mix(in srgb,var(--flow) 20%,transparent),transparent); }
+.desktop-shell .desktop-content > section { animation:desktop-page-in .42s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes desktop-page-in { from { opacity:0; transform:translateY(8px); } }
+@media(prefers-reduced-motion:reduce) { .desktop-current i,.desktop-shell .desktop-content > section { animation:none; transition:none; } }
+.desktop-shell[data-phase=listening] .presence-orb,
+.desktop-shell[data-phase=listening] .voice-strip-icon { scale:calc(.72 + .28 * var(--voice-level,1)); transition:scale 120ms ease-out; }
+@media(prefers-reduced-motion:no-preference) {
+  .desktop-shell[data-phase=listening] .voice-strip-icon { animation:ollie-voice-halo 1.8s ease-out infinite; }
+}
+@keyframes ollie-voice-halo {
+  from { box-shadow:0 0 0 0 #70e7ff60; }
+  to { box-shadow:0 0 0 12px #70e7ff00; }
+}
+.desktop-shell .voice-strip-icon {
+  position:relative; isolation:isolate; display:grid; place-items:center;
+  flex:0 0 48px; width:48px; height:48px; border-radius:50%;
+  background:radial-gradient(circle,#21534f,#172c36 70%,#131e2b);
+}
+.desktop-shell[data-phase=listening] .voice-strip-icon { animation:none; }
+.desktop-shell[data-phase=listening] .voice-strip-icon::before,
+.desktop-shell[data-phase=listening] .voice-strip-icon::after {
+  content:""; position:absolute; inset:0; border-radius:50%; pointer-events:none;
+  border:1px solid #82f3da; z-index:-1;
+  animation:ollie-ripple 1.75s cubic-bezier(.16,.7,.38,1) infinite;
+}
+.desktop-shell[data-phase=listening] .voice-strip-icon::after { animation-delay:-.875s; }
+@keyframes ollie-ripple { from { transform:scale(.9); opacity:.78; } to { transform:scale(2.1); opacity:0; } }
+.desktop-shell[data-phase=listening] .desktop-current i { animation-duration:4s; opacity:.29; }
+@media(prefers-reduced-motion:reduce) {
+ .desktop-shell[data-phase=listening] .voice-strip-icon::before,
+ .desktop-shell[data-phase=listening] .voice-strip-icon::after,
+ .desktop-shell[data-phase=listening] .desktop-current i { animation:none; }
+}
+.desktop-shell .composer-mic { border-radius:50%; color:var(--flow); background:color-mix(in srgb,var(--flow) 15%,transparent); transition:color .3s,background-color .3s,scale .2s; }
+.desktop-shell .composer-mic[data-active=true] { background:var(--flow); color:#0b171b; }
+@media(prefers-reduced-motion:no-preference) {
+ .desktop-shell[data-phase=listening] .composer-mic { animation:ollie-voice-halo 1.8s ease-out infinite; }
+}

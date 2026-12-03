@@ -98,6 +98,15 @@ def interpretar_ordem_pc(texto):
         numero = numero_whatsapp_pc(whatsapp.destinatario)
         return COMANDO_WHATSAPP_PC, json.dumps({'numero': numero, 'texto': whatsapp.texto}, ensure_ascii=False)
     texto = re.sub(r'^(?:ei\s+)?ollie\b[,\s]*|^por favor\b[,\s]*', '', str(texto).strip(), flags=re.I)
+    consulta = re.sub(r'\s+(?:no (?:pc|computador|windows)|neste pc)[?.!]*$', '', texto, flags=re.I).rstrip('?.! ')
+    if re.fullmatch(r'(?:quais |liste (?:os )?)?(?:programas|apps|aplicativos) (?:estão )?instalados', consulta, re.I):
+        return 'inventario_programas', ''
+    if re.fullmatch(r'(?:histórico de (?:instalações|programas)|quais programas (?:entraram e saíram|foram instalados ou desinstalados))', consulta, re.I):
+        return 'historico_programas', ''
+    consulta_app = re.fullmatch(r'(onde (?:está|fica) instalado|quando (?:foi|eu) (?:instalei|desinstalei|instalado|desinstalado)) (.+)', consulta, re.I)
+    if consulta_app:
+        verbo, nome = consulta_app.groups()
+        return ('historico_programas' if 'desinstal' in verbo.casefold() else 'inventario_programas', re.sub(r'^(?:o|a) ', '', nome, flags=re.I))
     for comando, padrao in _DITADO:
         pedido = re.fullmatch(padrao, texto, re.I | re.S)
         if pedido:

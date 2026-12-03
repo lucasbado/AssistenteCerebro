@@ -253,19 +253,75 @@ fn move_cursor(parametro: &str) -> Result<String, String> {
     Ok(r#"{"status":"ok"}"#.into())
 }
 
-fn reveal_desktop(app: &AppHandle) {
+#[tauri::command]
+fn hide_desktop_island(app: AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
+        let _ = window.hide();
     }
+}
+
+#[tauri::command]
+fn desktop_island(app: AppHandle, compact: bool) -> Result<(), String> {
+    let window = app.get_webview_window("main").ok_or("Janela indisponível")?;
+    let result = (|| -> tauri::Result<()> {
+        window.unmaximize()?;
+        window.set_decorations(!compact)?;
+        #[cfg(windows)]
+        window.set_shadow(!compact)?;
+        window.set_always_on_top(compact)?;
+        window.set_skip_taskbar(compact)?;
+        if compact {
+            window.set_min_size(None::<tauri::Size>)?;
+            let monitor = window.current_monitor()?.or(window.primary_monitor()?).ok_or(tauri::Error::WindowNotFound)?;
+            let scale = monitor.scale_factor();
+            let width = 560.0_f64.min(monitor.size().width as f64 / scale);
+            window.set_size(tauri::LogicalSize::new(width, 200.0))?;
+            window.set_position(tauri::PhysicalPosition::new(
+                monitor.position().x + ((monitor.size().width as f64 - width * scale) / 2.0) as i32,
+                monitor.position().y + (44.0 * scale) as i32))?;
+        } else {
+            window.set_min_size(Some(tauri::LogicalSize::new(640, 560)))?;
+            window.set_size(tauri::LogicalSize::new(1050, 750))?;
+            window.center()?;
+        }
+        window.emit("desktop-island", compact)?;
+        window.show()?;
+        window.unminimize()?;
+        window.set_focus()
+    })();
+    result.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn reveal_voice_surface(app: AppHandle) -> Result<(), String> {
+    let window = app.get_webview_window("main").ok_or("Janela indisponível")?;
+    let visible = window.is_visible().map_err(|error| error.to_string())?;
+    let minimized = window.is_minimized().map_err(|error| error.to_string())?;
+    if visible && !minimized {
+        return Ok(());
+    }
+    desktop_island(app, true)
+}
+
+fn reveal_desktop(app: &AppHandle) {
+    let _ = desktop_island(app.clone(), false);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| reveal_desktop(app)))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
+            use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+            if let Err(error) = app.global_shortcut().on_shortcut("Alt+Shift+O", |app, _, event| {
+                if event.state == ShortcutState::Pressed {
+                    let _ = desktop_island(app.clone(), true);
+                }
+            }) {
+                eprintln!("Atalho da Ollie indisponível: {error}");
+            }
             use tauri::menu::{Menu, MenuItem};
             use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
             let show = MenuItem::with_id(app, "show", "Abrir Ollie", true, None::<&str>)?;
@@ -282,14 +338,25 @@ pub fn run() {
                 })
                 .on_tray_icon_event(|tray, event| {
                     if matches!(event, TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }) {
-                        reveal_desktop(tray.app_handle());
+                        let _ = desktop_island(tray.app_handle().clone(), true);
                     }
                 });
             if let Some(icon) = app.default_window_icon() { tray = tray.icon(icon.clone()); }
             tray.build(app)?;
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            desktop_island,
+            hide_desktop_island,
+            reveal_voice_surface,
             start_monitoring,
             close_window,
             minimize_window,

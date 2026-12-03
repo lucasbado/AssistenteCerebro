@@ -4,6 +4,7 @@ import re
 from urllib.parse import parse_qs, urlsplit
 from servicos.arquivos_pc import COMANDOS_ARQUIVOS, validar_resultado_arquivo
 from servicos.comandos_pc import validar_status_pc
+from servicos.inventario_pc import COMANDOS_INVENTARIO
 from servicos.foco_janelas import COMANDOS_OBSERVACAO_JANELAS, validar_observacao_janelas
 from servicos.interface_pc import (
     COMANDO_ACIONAR_CONTROLE, COMANDO_INTERFACE, COMANDOS_INTERFACE_EXPLICITOS,
@@ -260,6 +261,21 @@ def resumir_resultados(resultados, texto_usuario='', interrupcao=''):
             frases.append(_resposta_acionamento(registro.get('resultado')))
         elif comando == COMANDO_WHATSAPP_PC:
             frases.append('Deixei o rascunho do WhatsApp em Mensagens no PC. Confira o número e o texto antes de abrir a conversa.')
+        elif comando in COMANDOS_INVENTARIO:
+            dados = registro.get('resultado') or {}
+            linhas = dados.get('programas', [])
+            if comando == 'historico_programas':
+                frases.extend(f'{nome} {tipo} no inventário em {data[:10]}.' for nome, tipo, data in linhas)
+                if not linhas:
+                    frases.append('Ainda não observei mudanças para essa consulta.')
+            elif linhas:
+                for nome, local, data, versao in linhas:
+                    data = f'{data[6:8]}/{data[4:6]}/{data[:4]}' if len(data) == 8 and data.isdigit() else 'não informada'
+                    frases.append(f'{nome} {versao}: {local or "pasta não informada pelo Windows"}. Data registrada: {data}.')
+                if dados.get('total', 0) > len(linhas):
+                    frases.append(f'Exibindo {len(linhas)} de {dados["total"]}. Diga o nome para filtrar.')
+            else:
+                frases.append('Não encontrei entradas correspondentes no inventário do Windows.')
         elif comando == 'system_status':
             dados = registro.get('resultado')
             if validar_status_pc(dados):
@@ -287,7 +303,7 @@ def resumir_resultados(resultados, texto_usuario='', interrupcao=''):
         frases.append(interrupcao)
     texto = ' '.join(frases)
     if resultados and not interrupcao and all(r['status'] == 'concluido' and r.get('foco') is not False
-            and r['etapa'].get('comando') not in COMANDOS_ARQUIVOS | COMANDOS_INTERFACE_EXPLICITOS | {'system_status', COMANDO_WHATSAPP_PC} for r in resultados):
+            and r['etapa'].get('comando') not in COMANDOS_INVENTARIO | COMANDOS_ARQUIVOS | COMANDOS_INTERFACE_EXPLICITOS | {'system_status', COMANDO_WHATSAPP_PC} for r in resultados):
         prefixo = 'Fechou' if re.search(r'\b(cara|mano|bora|valeu|porra|caralho|merda)\b', str(texto_usuario), re.I) else 'Pronto'
         texto = f'{prefixo}, ' + texto[:1].lower() + texto[1:]
     return texto or 'Não consegui confirmar o que aconteceu.'

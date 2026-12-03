@@ -135,6 +135,11 @@ export function localDesktopRequest(input: string, execute: Execute, now = new D
   const pedido = text.replace(/^(?:(?:e ai|ei|hey)[ ,]+)?(?:ollie|olly|oli|eioli|olha)\b[, ]*/i, '')
     .replace(/^(?:eu (?:quero|gostaria) que (?:voce |a ollie )?|(?:voce )?(?:pode|poderia|consegue) )/, '')
     .replace(/^por favor[, ]+/, '').replace(/\s+/g, ' ').trim();
+  const softwareInventory = /^(?:(?:quais |liste (?:os )?)?(?:programas|apps|aplicativos) (?:estao )?instalados|historico de (?:instalacoes|programas)|quais programas (?:entraram e sairam|foram instalados ou desinstalados)|onde (?:esta|fica) instalado .+|quando (?:foi (?:instalado|desinstalado)|eu (?:instalei|desinstalei)) .+)(?: no (?:pc|computador|windows)| neste pc)?$/;
+  if (softwareInventory.test(pedido)) {
+    const inventoryRequest = original.replace(/^(?:(?:e ai|ei|hey)[ ,]+)?(?:ollie|olly|oli|eioli|olha)\b[, ]*/i, '').replace(/^(?:eu (?:quero|gostaria) que (?:você |a ollie )?|(?:você )?(?:pode|poderia|consegue) )/i, '').replace(/^por favor[, ]+/i, '').trim();
+    return execute('consulta_desktop', inventoryRequest).then(readReply);
+  }
   const panel = /^(?:abra|abre|abrir|mostre|mostra) (?:(?:as?|os?) )?(?:configs?|configuracoes|ajustes|configuracao)(?: (?:de|do|da) (.+))?$/.exec(pedido);
   if (panel) {
     const nome = panel[1];

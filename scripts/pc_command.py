@@ -69,7 +69,8 @@ def executar(comando, parametro, service=None):
         from servicos.respostas_acoes import resumir_resultados
         from servicos.ordens_pc import COMANDOS_JANELAS, COMANDOS_ARQUIVOS, COMANDOS_INTERFACE_EXPLICITOS
         from servicos.roteamento_pedidos import destino_explicito
-        permitidos = {'system_status', 'janela_ativa', 'listar_janelas', 'listar_arquivos'}
+        from servicos.inventario_pc import COMANDOS_INVENTARIO
+        permitidos = COMANDOS_INVENTARIO | {'system_status', 'janela_ativa', 'listar_janelas', 'listar_arquivos'}
         if comando == 'ordem_desktop':
             permitidos = permitidos | COMANDOS_ARQUIVOS | COMANDOS_JANELAS | COMANDOS_INTERFACE_EXPLICITOS
         ordem = interpretar_ordem_pc(parametro)
@@ -95,6 +96,9 @@ def executar(comando, parametro, service=None):
     if comando == "executar_cenario":
         from servicos.cenarios import ServicoCenarios
         return ServicoCenarios().executar(parametro)
+    from servicos.inventario_pc import COMANDOS_INVENTARIO, consultar_programas
+    if comando in COMANDOS_INVENTARIO:
+        return consultar_programas(comando, parametro)
     if service is None and comando == 'system_status':
         from servicos.comandos_pc import medir_status_pc
         return {'sistema': medir_status_pc()}

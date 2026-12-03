@@ -11,7 +11,7 @@ type Dependencies = {
   phase: (phase: ListeningPhase) => void;
   partial: (text: string) => void;
   level: (value: number) => void;
-  wake: () => void;
+  wake: (source: 'phrase' | 'button') => void;
   error: (message: string) => void;
 };
 
@@ -67,7 +67,7 @@ export class DesktopListening {
     if (event.type === 'state' && !this.abort && !this.external) this.deps.phase(event.state as ListeningPhase);
     if (event.type === 'level') this.deps.level(event.level || 0);
     if (event.type === 'partial') this.deps.partial(event.text || '');
-    if (event.type === 'wake' && !this.abort && !this.external) this.deps.wake();
+    if (event.type === 'wake' && !this.abort && !this.external) this.deps.wake('phrase');
     if (event.type === 'error') this.fail(event.message || 'Falha no microfone.');
     if (event.type === 'no_speech' && !this.abort && !this.external) {
       if (!event.followup) this.deps.error(event.message || 'Não ouvi o pedido.');
@@ -78,7 +78,7 @@ export class DesktopListening {
 
   async listenNow() {
     if (!this.enabled || this.abort || this.external) return;
-    try { await this.deps.control(this.instance, 'listen'); this.deps.wake(); }
+    try { await this.deps.control(this.instance, 'listen'); this.deps.wake('button'); }
     catch (error) { this.fail(String(error)); }
   }
 
