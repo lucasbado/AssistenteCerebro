@@ -45,7 +45,7 @@ def ajuste_luz_confirmado(ajuste, resultado):
         return True
     if 'brightness_pct' in ajuste:
         brilho = resultado.get('brightness')
-        if type(brilho) is not int or not 0 <= brilho <= 255 or abs(brilho * 100 / 255 - ajuste['brightness_pct']) > 2:
+        if type(brilho) not in (int, float) or not 0 <= brilho <= 255 or abs(brilho * 100 / 255 - ajuste['brightness_pct']) > 2:
             return False
     if 'rgb_color' in ajuste:
         rgb = resultado.get('rgb_color')
@@ -59,17 +59,22 @@ def ajuste_luz_confirmado(ajuste, resultado):
 
 def interpretar_ajuste_luz(t):
     from servicos.linguagem_relogio import numeros_falados
-    ordem = re.fullmatch(r'(?:deix[ae]|coloqu[ea]|bota|bot[ea]|ponha|ajust[ea]|mud[ea]|troc[ae]|defin[ae]|lig[au]e?|acend[ae]|aument[ea]|baix[ea]|diminua|reduza) (.+)', numeros_falados(t))
+    t = re.sub(r'\b(meia|metade) (?:do )?brilho\b', '50%', t)
+    dezenas = dict(sessenta=60, setenta=70, oitenta=80, noventa=90, cem=100)
+    t = re.sub(r'\b(sessenta|setenta|oitenta|noventa|cem)(?: e (um|dois|tres|quatro|cinco|seis|sete|oito|nove))?(?= por cento|\s*%)',
+               lambda m: str(dezenas[m[1]] + (int(numeros_falados(m[2])) if m[2] else 0)), t)
+    ordem = re.fullmatch(r'(?:deix[ae]|coloqu[ea]|bota|bot[ea]|ponha|ajust[ea]|mud[ea]|troc[ae]|defin[ae]|lig[au]e?|acend[ae]|aument[ea]|baix[ea]|abaix[ea]|diminui[r]?|diminua|reduza|escureca) (.+)', numeros_falados(t))
     if not ordem:
         return None
     alvo_valor = re.fullmatch(rf'(?:a )?(.+?) ((?:{_COR})(?: e .+| com .+)?)', ordem[1])
     if not alvo_valor:
-        alvo_valor = re.fullmatch(r'(?:a |o )?(?:(?:cor|brilho|intensidade|luminosidade) (?:da|do|de) )?(.+?) (?:pra|para|em|na cor|de) (.+)', ordem[1])
+        alvo_valor = re.fullmatch(r'(?:a |o )?(?:(?:cor|brilho|intensidade|luminosidade) (?:da|do|de) )?(.+?) (?:pra|para|em|a|na cor|de) (.+)', ordem[1])
     if not alvo_valor:
         return None
     alvo, valores = alvo_valor.groups()
     alvo = re.sub(r'^(?:a |o )?(?:(?:cor|brilho|intensidade|luminosidade) (?:da|do|de) )?', '', alvo)
     alvo = re.sub(r' (?:pra|para|em|na cor|de)$', '', alvo)
+    alvo = re.sub(r' mais (?:fraca|fraco|baixa|baixo|forte|clara|escura)$', '', alvo)
     if not re.search(r'\b(?:luz|lampada|luzes|lampadas|iluminacao)\b', alvo):
         return None
     if re.search(r'\b(?:e|mas|depois|se|quando|nao|celular)\b', alvo):

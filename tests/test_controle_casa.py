@@ -295,6 +295,8 @@ def test_conversa_completa_api_kernel_executor_e_resposta(monkeypatch):
 @pytest.mark.parametrize(("texto", "ajuste"), [
     ("Mude a cor da luz do quarto para azul", {"rgb_color": [0, 0, 255]}),
     ("Coloque o brilho da luz em 40 por cento", {"brightness_pct": 40}),
+    ("Deixe a luz do quarto mais fraca em 30%", {"brightness_pct": 30}),
+    ("Abaixa a luz do quarto para setenta e cinco por cento", {"brightness_pct": 75}),
     ("Deixe a luz do quarto azul e em 40%", {"rgb_color": [0, 0, 255], "brightness_pct": 40}),
     ("Deixa a luz vermelha com brilho de 30%", {"rgb_color": [255, 0, 0], "brightness_pct": 30}),
 ])
@@ -313,7 +315,7 @@ async def test_cor_e_brilho_atualizam_luz_acesa_e_confirmam_atributos(monkeypatc
         if req.method == "POST":
             assert req.url.path.endswith("/light/turn_on")
             assert json.loads(req.content) == {"entity_id": "light.quarto", **ajuste}
-            estado["attributes"] = {"brightness": 102, "rgb_color": [0, 0, 255]}
+            estado["attributes"] = {"brightness": 102.0, "rgb_color": [0, 0, 255]}
         return httpx.Response(200, json=estado)
     cliente = httpx.AsyncClient
     monkeypatch.setattr(modulo.httpx, "AsyncClient", lambda **kw: cliente(transport=httpx.MockTransport(responder)))
