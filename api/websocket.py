@@ -39,7 +39,7 @@ class GerenciadorNotificacoes:
             return {'status': 'atualizar'}
         return await self.controle_celular.executar(ws, self._enviar_direto, acao, parametros)
 
-    async def executar_casa(self, identificador, acao, entity_id, timeout=20):
+    async def executar_casa(self, identificador, acao, entity_id, timeout=20, *, ajuste=None):
         if len(self._pedidos_casa) >= 32:
             return {"status": "ocupado"}
         ponte = next((ws for ws in (self.pc_master, self.mobile_client) if ws is not None
@@ -47,13 +47,14 @@ class GerenciadorNotificacoes:
         if ponte is None:
             return {"status": "sem_ponte"}
         futuro = asyncio.get_running_loop().create_future()
-        self._pedidos_casa[identificador] = (ponte, entity_id, futuro)
+        self._pedidos_casa[identificador] = (ponte, entity_id, futuro, ajuste)
+        dados = {"acao": acao, "entity_id": entity_id, **({"ajuste": ajuste} if ajuste is not None else {})}
         if ponte is self.pc_master:
             msg = {"tipo_ws": "COMANDO_PC", "comando": "casa_acao", "id_comando": identificador,
-                   "parametro": json.dumps({"acao": acao, "entity_id": entity_id})}
+                   "parametro": json.dumps(dados)}
         else:
             msg = {"tipo_ws": "COMANDO_CASA", "id_comando": identificador,
-                   "acao": acao, "entity_id": entity_id}
+                   **dados}
         try:
             if not await self._enviar_direto(ponte, msg):
                 return {"status": "sem_confirmacao"}
@@ -74,8 +75,12 @@ class GerenciadorNotificacoes:
         resultado = msg.get("resultado")
         valido = (isinstance(resultado, dict) and resultado.get("entity_id") == pedido[1]
                   and resultado.get("state") in {"on", "off"} and msg.get("status") == "concluido")
+        if valido and pedido[3] is not None:
+            from servicos.controle_casa import ajuste_luz_confirmado
+            valido = ajuste_luz_confirmado(pedido[3], resultado)
+        campos = ('entity_id', 'state', 'brightness', 'rgb_color') if pedido[3] is not None else ('entity_id', 'state')
         pedido[2].set_result({"status": "concluido" if valido else "erro",
-                              "resultado": {"entity_id": pedido[1], "state": resultado["state"]} if valido else {}})
+                              "resultado": {campo: resultado[campo] for campo in campos if campo in resultado} if valido else {}})
 
     def estado_conexoes(self):
         def conectado(ws):
@@ -156,7 +161,7 @@ class GerenciadorNotificacoes:
         self.controle_celular.desconectar(websocket)
         self.passagem.desconectar(websocket)
         self._capacidades.pop(websocket, None)
-        for ponte, _, futuro in tuple(self._pedidos_casa.values()):
+        for ponte, _, futuro, _ in tuple(self._pedidos_casa.values()):
             if ponte is websocket and not futuro.done():
                 futuro.set_result({"status": "sem_confirmacao"})
         if websocket in self.conexoes_ativas:

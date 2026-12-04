@@ -291,3 +291,33 @@ def test_conversa_completa_api_kernel_executor_e_resposta(monkeypatch):
             resposta = mobile.receive_json()
             assert resposta["tipo_ws"] == "CHAT_RESPONSE" and "apagada" in resposta["texto"]
             assert resposta["correlacao_id"] == "voz-integracao"
+
+@pytest.mark.parametrize(("texto", "ajuste"), [
+    ("Mude a cor da luz do quarto para azul", {"rgb_color": [0, 0, 255]}),
+    ("Coloque o brilho da luz em 40 por cento", {"brightness_pct": 40}),
+    ("Deixe a luz do quarto azul e em 40%", {"rgb_color": [0, 0, 255], "brightness_pct": 40}),
+    ("Deixa a luz vermelha com brilho de 30%", {"rgb_color": [255, 0, 0], "brightness_pct": 30}),
+])
+def test_ajustes_de_luz_em_linguagem_natural(texto, ajuste):
+    from servicos.controle_casa import controle_casa
+    pedido = controle_casa.interpretar(texto)
+    assert pedido["acao"] == "ajustar" and pedido["ajuste"] == ajuste
+    assert controle_casa.resolver(pedido["alvo"])["id"] == "luz_quarto"
+
+
+async def test_cor_e_brilho_atualizam_luz_acesa_e_confirmam_atributos(monkeypatch):
+    import servicos.home_assistant_service as modulo
+    ajuste = {"brightness_pct": 40, "rgb_color": [0, 0, 255]}
+    estado = {"state": "on", "attributes": {"brightness": 255, "rgb_color": [255, 0, 0]}}
+    def responder(req):
+        if req.method == "POST":
+            assert req.url.path.endswith("/light/turn_on")
+            assert json.loads(req.content) == {"entity_id": "light.quarto", **ajuste}
+            estado["attributes"] = {"brightness": 102, "rgb_color": [0, 0, 255]}
+        return httpx.Response(200, json=estado)
+    cliente = httpx.AsyncClient
+    monkeypatch.setattr(modulo.httpx, "AsyncClient", lambda **kw: cliente(transport=httpx.MockTransport(responder)))
+    service = modulo.HomeAssistantService()
+    service.base_url, service.token = "http://ha.test", "teste-ha"
+    assert await service.controlar_luz_confirmada("ajustar", "light.quarto", ajuste) == {
+        "entity_id": "light.quarto", "state": "on", "brightness": 102, "rgb_color": [0, 0, 255]}

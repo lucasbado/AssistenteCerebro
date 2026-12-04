@@ -62,14 +62,17 @@ class HomeAssistantService:
             logger.warning('[HASS] Feedback de áudio sem confirmação; comando não será repetido')
             return False
 
-    async def controlar_luz_confirmada(self, acao, entity_id):
-        return await asyncio.wait_for(self._controlar_luz_confirmada(acao, entity_id), timeout=15)
+    async def controlar_luz_confirmada(self, acao, entity_id, ajuste=None):
+        return await asyncio.wait_for(self._controlar_luz_confirmada(acao, entity_id, ajuste), timeout=15)
 
-    async def _controlar_luz_confirmada(self, acao, entity_id):
-        if acao not in {"ligar", "desligar", "alternar", "consultar"} or not re.fullmatch(r"light\.[a-z0-9_]+", entity_id):
+    async def _controlar_luz_confirmada(self, acao, entity_id, ajuste=None):
+        if acao not in {"ligar", "desligar", "alternar", "consultar", "ajustar"} or not re.fullmatch(r"light\.[a-z0-9_]+", entity_id):
             raise ValueError("Ação ou luz inválida")
         if not self.base_url or not self.token:
             raise RuntimeError("Home Assistant não configurado nesta ponte")
+        from servicos.controle_casa import ajuste_luz_confirmado, validar_ajuste_luz
+        if acao == 'ajustar':
+            validar_ajuste_luz(ajuste)
         headers = {"Authorization": f"Bearer {self.token}"}
         async with httpx.AsyncClient(timeout=5) as client:
             url_estado = f"{self.base_url}/api/states/{entity_id}"
@@ -81,21 +84,32 @@ class HomeAssistantService:
             esperado = {"ligar": "on", "desligar": "off"}.get(acao)
             if acao == "alternar":
                 esperado = "off" if estado == "on" else "on"
-            if acao != "consultar" and estado != esperado:
+            if acao == 'ajustar':
+                esperado = 'off' if ajuste.get('brightness_pct') == 0 else 'on'
+            confirmado = False
+            if acao != "consultar" and (estado != esperado or acao == 'ajustar'):
                 # Alternância também vira um estado explícito, evitando um segundo toggle por retentativa.
                 servico = "turn_on" if esperado == "on" else "turn_off"
                 resposta = await client.post(f"{self.base_url}/api/services/light/{servico}",
-                                            headers=headers, json={"entity_id": entity_id})
+                                            headers=headers, json={"entity_id": entity_id, **(ajuste if acao == "ajustar" and esperado == "on" else {})})
                 resposta.raise_for_status()
                 for tentativa in range(5):
                     atual = await client.get(url_estado, headers=headers)
                     atual.raise_for_status()
-                    estado = atual.json().get("state")
-                    if estado == esperado:
+                    dados = atual.json()
+                    estado = dados.get("state")
+                    resposta_luz = {"entity_id": entity_id, "state": estado}
+                    if acao == 'ajustar':
+                        atributos = dados.get("attributes", {})
+                        resposta_luz.update({chave: atributos[chave] for chave in ('brightness', 'rgb_color') if chave in atributos})
+                    confirmado = estado == esperado and (acao != 'ajustar' or ajuste_luz_confirmado(ajuste, resposta_luz))
+                    if confirmado and acao == 'ajustar':
+                        return resposta_luz
+                    if confirmado:
                         break
                     if tentativa < 4:
                         await asyncio.sleep(0.3)
-                if estado != esperado:
+                if not confirmado:
                     raise RuntimeError("Home Assistant não confirmou o estado solicitado")
         return {"entity_id": entity_id, "state": estado}
 

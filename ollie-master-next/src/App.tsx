@@ -423,7 +423,9 @@ export default function App() {
             throw new Error('O Home Assistant não confirmou o estado da luz.');
           }
           if (houseResultsRef.current.size >= 200) houseResultsRef.current.clear();
-          houseResultsRef.current.set(id, { entity_id: result.entity_id, state: result.state });
+          houseResultsRef.current.set(id, { entity_id: result.entity_id, state: result.state,
+            ...(Number.isInteger(result.brightness) ? { brightness: result.brightness } : {}),
+            ...(Array.isArray(result.rgb_color) ? { rgb_color: result.rgb_color } : {}) });
         }
       }
       addLog(`✅ Executed successfully: ${cmd}`, "text-neon-cyan");

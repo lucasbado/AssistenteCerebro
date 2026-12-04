@@ -392,7 +392,7 @@ class AgenteRaciocinio:
         # 💡 COMANDOS DE ILUMINAÇÃO
         from servicos.controle_casa import controle_casa
         pedido = controle_casa.interpretar(texto)
-        if pedido:
+        if pedido and not pedido.get("ajuste"):
             comandos = {"ligar": "ligar_luz", "desligar": "desligar_luz",
                         "alternar": "toggle_luz", "consultar": "consultar_luz"}
             return {"execucao_direta": [{"alvo": "CASA", "comando": comandos[pedido["acao"]],

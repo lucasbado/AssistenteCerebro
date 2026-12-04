@@ -20,7 +20,7 @@ def executar(comando, parametro, service=None):
     if comando == "casa_acao":
         from servicos.home_assistant_service import home_assistant_service
         pedido = json.loads(parametro)
-        return asyncio.run(home_assistant_service.controlar_luz_confirmada(pedido["acao"], pedido["entity_id"]))
+        return asyncio.run(home_assistant_service.controlar_luz_confirmada(pedido["acao"], pedido["entity_id"], pedido.get("ajuste")))
     if comando == "ha_status":
         from servicos.home_assistant_service import home_assistant_service
         resultado = asyncio.run(home_assistant_service.verificar_conexao())

@@ -29,6 +29,8 @@ def interpretar_composto(texto):
         casa = controle_casa.interpretar(parte)
         if not casa:
             return None  # A LLM interpreta a frase inteira, sem executar a metade conhecida.
+        if casa.get('ajuste'):
+            raise ValueError('Peça o ajuste de cor ou brilho da luz em um pedido separado.')
         comando = {'ligar': 'ligar_luz', 'desligar': 'desligar_luz', 'alternar': 'toggle_luz', 'consultar': 'consultar_luz'}[casa['acao']]
         acoes.append({'alvo': 'CASA', 'comando': comando, 'parametro': casa['alvo'], 'trecho': parte})
     return {'execucao_direta': acoes, 'mensagem_dinamica': '', 'tipo_interacao': 'NOTIFICAR'}

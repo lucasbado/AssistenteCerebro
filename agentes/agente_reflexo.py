@@ -38,6 +38,12 @@ class AgenteReflexo:
             from servicos.ordens_pc import encaminhar_ordem_pc
             if await encaminhar_ordem_pc(evento):
                 return
+            from servicos.controle_casa import controle_casa
+            ajuste_luz = controle_casa.interpretar(texto)
+            if ajuste_luz and ajuste_luz.get("ajuste"):
+                await kernel.publicar(evento.clonar(
+                    categoria=CategoriaEvento.CASA_ACAO_SOLICITADA, payload=ajuste_luz))
+                return
             from servicos.controle_celular import interpretar_controle
             from servicos.dialogo_controles import dialogo_controles
             if dialogo_controles.continua(dispositivo_origem(evento), texto) or interpretar_controle(dialogo_controles.resolver(dispositivo_origem(evento), texto), dispositivo_origem(evento), evento.timestamp):
@@ -71,8 +77,7 @@ class AgenteReflexo:
             if intencao or data_importante(texto) or continua_rascunho(texto, rascunho):
                 await kernel.publicar(evento.clonar(categoria=CategoriaEvento.AGENDA_SOLICITADA))
                 return
-            from servicos.controle_casa import controle_casa
-            pedido_casa = controle_casa.interpretar(evento.payload.get("texto", ""))
+            pedido_casa = ajuste_luz
             if pedido_casa:
                 await kernel.publicar(evento.clonar(
                     categoria=CategoriaEvento.CASA_ACAO_SOLICITADA, payload=pedido_casa))
