@@ -228,3 +228,18 @@ async def test_revisao_oferecida_respeita_dispositivo_sem_desviar_para_outro():
     central.pc_master = None
     assert not await central.enviar_alerta(mensagem)
     central._enviar_direto.assert_not_called()
+
+async def test_resumo_para_android_so_apos_mensagem_para_revisao(monkeypatch):
+    from api.websocket import central_alertas
+    registrar = AsyncMock(side_effect=[None, {'estado': 'resolvida'}, {'estado': 'revisar'}])
+    enviar = AsyncMock()
+    monkeypatch.setattr(caixa_mensagens, 'registrar', registrar)
+    monkeypatch.setattr(central_alertas, 'enviar_comando_mobile', enviar)
+    evento = EventoCanonico(categoria=CategoriaEvento.NOTIFICACAO,
+                            origem=OrigemEvento.ANDROID, pacote='com.whatsapp', payload={})
+    agente = AgenteMensagens()
+    await agente.processar(evento)
+    await agente.processar(evento)
+    enviar.assert_not_awaited()
+    await agente.processar(evento)
+    enviar.assert_awaited_once_with({'tipo_ws': 'COMANDO_SISTEMA', 'acao': 'MENSAGENS_ATUALIZAR_RESUMO'})

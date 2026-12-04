@@ -11,6 +11,13 @@ async def registrar_uso(dispositivo):
         payload={'tipo': 'ASSISTENCIA_USADA', 'habilidade': 'mensagens', 'acao': 'revisar', 'dispositivo': dispositivo}))
 
 
+async def atualizar_resumo_mobile():
+    from api.websocket import central_alertas
+    await central_alertas.enviar_comando_mobile({
+        'tipo_ws': 'COMANDO_SISTEMA', 'acao': 'MENSAGENS_ATUALIZAR_RESUMO',
+    })
+
+
 async def oferecer_revisao(evento, nome, dispositivo):
     from api.websocket import central_alertas
     cliente = central_alertas.pc_master if dispositivo == 'PC' else central_alertas.mobile_client

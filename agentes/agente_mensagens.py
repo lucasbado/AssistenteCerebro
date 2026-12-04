@@ -4,16 +4,19 @@ from core.tipos import CategoriaEvento, TipoAcao, OrigemEvento
 from servicos.mensagens import caixa_mensagens
 from servicos.controle_casa import normalizar
 from servicos.roteamento_pedidos import contexto_pedido, dispositivo_origem
-from servicos.assistencia_mensagens import registrar_uso
+from servicos.assistencia_mensagens import atualizar_resumo_mobile, registrar_uso
 
 
 class AgenteMensagens:
     async def processar(self, evento):
         if evento.categoria == CategoriaEvento.NOTIFICACAO:
-            await caixa_mensagens.registrar(evento.pacote, evento.payload, evento.timestamp)
+            item = await caixa_mensagens.registrar(evento.pacote, evento.payload, evento.timestamp)
+            if item and item['estado'] == 'revisar':
+                await atualizar_resumo_mobile()
             return
         if evento.categoria == CategoriaEvento.SISTEMA_COMANDO_INTERNO:
             await caixa_mensagens.limpar_antigas()
+            await atualizar_resumo_mobile()
             return
         texto = str(evento.payload.get('texto', ''))
         itens = await caixa_mensagens.listar()

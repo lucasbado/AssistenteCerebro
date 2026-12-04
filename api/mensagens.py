@@ -3,7 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from servicos.mensagens import caixa_mensagens, ConflitoMensagem
-from servicos.assistencia_mensagens import registrar_uso
+from servicos.assistencia_mensagens import atualizar_resumo_mobile, registrar_uso
 
 router = APIRouter(tags=['Ajuda com mensagens'])
 
@@ -48,7 +48,9 @@ async def revisao(pedido: Revisao):
 async def agir(identificador: str, pedido: AcaoMensagem):
     acao, versao = pedido.acao, pedido.versao
     if acao in {'resolver', 'ignorar'}:
-        return await executar(caixa_mensagens.mudar_estado(identificador, versao, 'resolvida' if acao == 'resolver' else 'ignorada'))
+        item = await executar(caixa_mensagens.mudar_estado(identificador, versao, 'resolvida' if acao == 'resolver' else 'ignorada'))
+        await atualizar_resumo_mobile()
+        return item
     if acao == 'salvar_rascunho': return await executar(caixa_mensagens.salvar_rascunho(identificador, versao, pedido.texto))
     if acao == 'preparar_resposta': return await executar(caixa_mensagens.preparar(identificador, versao, pedido.texto))
     return await executar(caixa_mensagens.vincular(identificador, versao, 'agenda' if acao == 'guardar_agenda' else 'tarefa'))
