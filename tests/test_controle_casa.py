@@ -294,6 +294,8 @@ def test_conversa_completa_api_kernel_executor_e_resposta(monkeypatch):
 
 @pytest.mark.parametrize(("texto", "ajuste"), [
     ("Mude a cor da luz do quarto para azul", {"rgb_color": [0, 0, 255]}),
+    ("Luz do quarto azul", {"rgb_color": [0, 0, 255]}),
+    ("E aí, olha, mude a luz do quarto para azul.", {"rgb_color": [0, 0, 255]}),
     ("Coloque o brilho da luz em 40 por cento", {"brightness_pct": 40}),
     ("Deixe a luz do quarto mais fraca em 30%", {"brightness_pct": 30}),
     ("Abaixa a luz do quarto para setenta e cinco por cento", {"brightness_pct": 75}),
@@ -323,3 +325,25 @@ async def test_cor_e_brilho_atualizam_luz_acesa_e_confirmam_atributos(monkeypatc
     service.base_url, service.token = "http://ha.test", "teste-ha"
     assert await service.controlar_luz_confirmada("ajustar", "light.quarto", ajuste) == {
         "entity_id": "light.quarto", "state": "on", "brightness": 102, "rgb_color": [0, 0, 255]}
+
+async def test_frase_curta_de_luz_pega_rota_da_casa_antes_do_modelo(monkeypatch):
+    from agentes.agente_reflexo import AgenteReflexo
+    from core.kernel import kernel
+    publicar = AsyncMock()
+    monkeypatch.setattr(kernel, "publicar", publicar)
+    evento = EventoCanonico(categoria=CategoriaEvento.SISTEMA_COMANDO_USUARIO,
+                            origem=OrigemEvento.USUARIO, pacote='pc.chat',
+                            payload={'texto': 'Luz do quarto azul'})
+    await AgenteReflexo().processar(evento)
+    derivado = publicar.await_args.args[0]
+    assert derivado.categoria == CategoriaEvento.CASA_ACAO_SOLICITADA
+    assert derivado.payload['ajuste'] == {'rgb_color': [0, 0, 255]}
+
+
+def test_plano_recusa_microfone_em_pedido_de_luz():
+    from servicos.plano_pedidos import preparar_plano
+    evento = EventoCanonico(categoria=CategoriaEvento.SISTEMA_COMANDO_USUARIO,
+                            origem=OrigemEvento.USUARIO, pacote='pc.chat',
+                            payload={'texto': 'Luz do quarto azul'})
+    with pytest.raises(ValueError, match='microfone'):
+        preparar_plano(evento, [{'alvo': 'PC', 'comando': 'mutar_mic'}])

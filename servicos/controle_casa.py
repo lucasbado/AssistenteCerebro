@@ -57,18 +57,22 @@ def ajuste_luz_confirmado(ajuste, resultado):
     return True
 
 
-def interpretar_ajuste_luz(t):
+def interpretar_ajuste_luz(t, *, frase_curta=True):
     from servicos.linguagem_relogio import numeros_falados
     t = re.sub(r'\b(meia|metade) (?:do )?brilho\b', '50%', t)
     dezenas = dict(sessenta=60, setenta=70, oitenta=80, noventa=90, cem=100)
     t = re.sub(r'\b(sessenta|setenta|oitenta|noventa|cem)(?: e (um|dois|tres|quatro|cinco|seis|sete|oito|nove))?(?= por cento|\s*%)',
                lambda m: str(dezenas[m[1]] + (int(numeros_falados(m[2])) if m[2] else 0)), t)
     ordem = re.fullmatch(r'(?:deix[ae]|coloqu[ea]|bota|bot[ea]|ponha|ajust[ea]|mud[ea]|troc[ae]|defin[ae]|lig[au]e?|acend[ae]|aument[ea]|baix[ea]|abaix[ea]|diminui[r]?|diminua|reduza|escureca) (.+)', numeros_falados(t))
-    if not ordem:
+    if ordem:
+        corpo = ordem[1]
+    elif frase_curta and re.fullmatch(rf'(?:a )?(?:luz|lampada|iluminacao)(?: .+)? (?:{_COR})', t):
+        corpo = t
+    else:
         return None
-    alvo_valor = re.fullmatch(rf'(?:a )?(.+?) ((?:{_COR})(?: e .+| com .+)?)', ordem[1])
+    alvo_valor = re.fullmatch(rf'(?:a )?(.+?) ((?:{_COR})(?: e .+| com .+)?)', corpo)
     if not alvo_valor:
-        alvo_valor = re.fullmatch(r'(?:a |o )?(?:(?:cor|brilho|intensidade|luminosidade) (?:da|do|de) )?(.+?) (?:pra|para|em|a|na cor|de) (.+)', ordem[1])
+        alvo_valor = re.fullmatch(r'(?:a |o )?(?:(?:cor|brilho|intensidade|luminosidade) (?:da|do|de) )?(.+?) (?:pra|para|em|a|na cor|de) (.+)', corpo)
     if not alvo_valor:
         return None
     alvo, valores = alvo_valor.groups()
@@ -123,12 +127,12 @@ class ControleCasa:
 
     def interpretar(self, texto):
         t = normalizar(texto)
-        t = re.sub(r"^ollie[, ]+", "", t)
+        t = re.sub(r"^(?:(?:ei|e ai)[, ]+)?(?:ollie|olly|oli|olha)[, ]+", "", t)
         t = re.sub(r"^por favor[, ]+", "", t)
         t = re.sub(r"^(?:voce\s+)?(?:pode|poderia|consegue)\s+", "", t)
         t = re.sub(r"^(?:eu\s+)?quero que (?:voce\s+)?", "", t)
         t = re.sub(r"[, ]+(?:por favor|pra mim|para mim)$", "", t)
-        if ajuste := interpretar_ajuste_luz(t):
+        if ajuste := interpretar_ajuste_luz(t, frase_curta=not str(texto).rstrip().endswith("?")):
             return ajuste
         consulta = re.fullmatch(r"(?:como (?:esta|estao)|qual (?:e )?o estado (?:da|das)|(?:a|as))\s+(.+?)(?:\s+(?:esta|estao)\s+(?:acesa|acesas|apagada|apagadas|ligada|ligadas|desligada|desligadas))?", t)
         ordem = re.fullmatch(r"(desliga[r]?|desligue|apaga[r]?|apague|liga[r]?|ligue|acende[r]?|acenda|alterna[r]?|alterne)\s+(.+)", t)

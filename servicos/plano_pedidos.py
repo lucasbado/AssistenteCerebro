@@ -84,6 +84,10 @@ def preparar_plano(evento, acoes):
         elif alvo == 'PC' and comando in {'volume_sistema', 'mutar_mic', 'media_play_pause', 'media_next', 'media_prev', 'spotify_play'}:
             if destino_explicito(trecho) == 'MOBILE':
                 raise ValueError('Esse controle ainda é do PC; não vou executá-lo no lugar do controle solicitado no celular.')
+            if comando == 'mutar_mic' and not re.search(
+                    r'\b(?:mute|muta|mutar|silencie|silencia|silenciar|alterne o mudo d[eo]) (?:o )?(?:mic|microfone)\b',
+                    normalizar(trecho)):
+                raise ValueError('Não encontrei um pedido explícito para alterar o microfone.')
             if comando == 'volume_sistema' and (not parametro.isdigit() or not 0 <= int(parametro) <= 100):
                 raise ValueError('O volume do PC precisa estar entre zero e cem.')
         else:
