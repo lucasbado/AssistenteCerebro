@@ -30,6 +30,8 @@ class DisponibilidadeMiddleware:
                 or path in {'/api/v1/voice/speak', '/api/v1/voice/voices', '/api/v1/voice/config', '/api/v1/voice/diagnostic'}
                 or path in {'/api/v1/pc/conexoes', '/api/v1/pc/pc-apps', '/api/v1/pc/mobile-apps', '/api/v1/pc/comando'}
                 or path.startswith('/api/v1/pc/comando/')
+                or (method == 'GET' and path == '/api/v1/ha/ponte/luzes')
+                or (method == 'POST' and path.startswith('/api/v1/ha/ponte/luzes/') and path.endswith('/alternar'))
                 or path in {'/api/v1/ha/webhook', '/api/v1/ha/buttons/preview', '/api/v1/ha/light/on', '/api/v1/ha/light/off', '/api/v1/ha/light/toggle', '/api/v1/ha/audio'})
             if allowed:
                 return await self.app(scope, receive, send)

@@ -1,6 +1,9 @@
 from fastapi import APIRouter, HTTPException, Response, Query
 import logging
 import os
+import asyncio
+import uuid
+from servicos.controle_casa import controle_casa
 from servicos.home_assistant_service import home_assistant_service
 from core.kernel import kernel
 from core.evento import EventoCanonico
@@ -10,6 +13,30 @@ from servicos.entrada_audio import EntradaAudio, entrada_audio
 
 router = APIRouter(tags=["Home Assistant"])
 logger = logging.getLogger("HomeAssistantAPI")
+
+
+async def estado_luz_ponte(luz, acao):
+    from api.websocket import central_alertas
+    resposta = await central_alertas.executar_casa(uuid.uuid4().hex, acao, luz["entity_id"])
+    if resposta.get("status") != "concluido":
+        codigo = 503 if resposta.get("status") in {"sem_ponte", "ocupado"} else 502
+        raise HTTPException(codigo, "A ponte da Ollie não confirmou o estado da luz")
+    return {**resposta["resultado"], "attributes": {"friendly_name": luz["nome"]}}
+
+
+@router.get("/ponte/luzes")
+async def listar_luzes_ponte():
+    luzes = controle_casa.catalogo().values()
+    resultados = await asyncio.gather(*(estado_luz_ponte(luz, "consultar") for luz in luzes))
+    return resultados
+
+
+@router.post("/ponte/luzes/{entity_id}/alternar")
+async def alternar_luz_ponte(entity_id: str):
+    luz = next((item for item in controle_casa.catalogo().values() if item["entity_id"] == entity_id), None)
+    if luz is None:
+        raise HTTPException(404, "Luz não cadastrada na Ollie")
+    return await estado_luz_ponte(luz, "alternar")
 
 @router.post('/audio')
 async def controlar_audio(pedido: EntradaAudio, response: Response):
