@@ -5,6 +5,12 @@ from datetime import datetime, timezone
 Base = declarative_base()
 
 
+class PareamentoOllie(Base):
+    __tablename__ = "pareamento_ollie"
+    resumo = Column(String(64), primary_key=True)
+    expira_em = Column(Integer, nullable=True, index=True)
+
+
 class ControleIADB(Base):
     __tablename__ = 'controle_ia'
     chave = Column(String(100), primary_key=True)

@@ -22,7 +22,15 @@ class AuthMiddleware:
             recebido = next((p.strip()[7:] for p in protocolos if p.strip().startswith("bearer.")), "")
             if not recebido:
                 recebido = parse_qs(scope.get("query_string", b"").decode()).get("token", [""])[0]
-        if not esperado or not hmac.compare_digest(recebido.encode(), esperado.encode()):
+        mestre = bool(esperado) and hmac.compare_digest(recebido.encode(), esperado.encode())
+        autorizado = mestre
+        if scope["type"] == "http" and scope["path"] == "/api/v1/pareamento/resgate" and scope["method"] == "POST":
+            return await self.app(scope, receive, send)
+        if (not mestre and esperado and recebido.startswith("ollie_device_") and len(recebido) == 56
+                and not scope["path"].startswith("/api/v1/pareamento")):
+            from api.pareamento import credencial_valida
+            autorizado = await credencial_valida(recebido, esperado)
+        if not autorizado:
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1008})
             else:

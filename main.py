@@ -270,6 +270,7 @@ async def lifespan(app: FastAPI):
 # ==========================================
 app = FastAPI(title="AssistenteCell Master", lifespan=lifespan)
 from api.auth import AuthMiddleware
+from api.pareamento import PREFIXO as PAREAMENTO_PREFIXO, router as pareamento_router
 from api.disponibilidade import DisponibilidadeMiddleware
 app.add_middleware(DisponibilidadeMiddleware)
 app.add_middleware(AuthMiddleware)
@@ -300,6 +301,7 @@ async def health(request: Request):
     return {'status': 'online', **estado_sistema(request.app)}
 
 app.include_router(eventos_router, tags=["Gateway"])
+app.include_router(pareamento_router, prefix=PAREAMENTO_PREFIXO)
 app.include_router(ws_router, prefix="/api/v1", tags=["WebSocket"])
 app.include_router(testes_router, tags=["Testes"])
 app.include_router(feedback_router, tags=["Feedback"])
