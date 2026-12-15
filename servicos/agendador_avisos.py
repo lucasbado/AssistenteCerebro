@@ -11,17 +11,19 @@ from banco.models import AgendaItemDB, TarefaDB, CatalogoRotinasDB
 from core.evento import EventoCanonico
 from core.tipos import CategoriaEvento, OrigemEvento
 from core.kernel import kernel
-from servicos.catalogo_rotinas import catalogo_rotinas
+from servicos.catalogo_rotinas import CACHE_CATALOGO_SEGUNDOS, catalogo_rotinas
 from servicos.tempo import horario_local
 
 logger = logging.getLogger(__name__)
-TABELAS = frozenset((AgendaItemDB.__tablename__, TarefaDB.__tablename__, CatalogoRotinasDB.__tablename__))
+TABELAS_PRAZOS = frozenset((AgendaItemDB.__tablename__, TarefaDB.__tablename__))
+TABELA_ROTINAS = CatalogoRotinasDB.__tablename__
 
 
 class AgendadorAvisos:
     def __init__(self, factory=None):
         self.factory = factory
         self.mudou = asyncio.Event()
+        self.rotinas_mudaram = asyncio.Event()
         self.ultimo_tick_rotina = 0.0
 
     @contextmanager
@@ -32,19 +34,23 @@ class AgendadorAvisos:
             return session.get_bind() is engine
 
         def flush(session, contexto):
-            if pertence(session) and any(getattr(obj, '__tablename__', '') in TABELAS
-                                        for obj in session.new | session.dirty | session.deleted):
-                session.info[chave] = True
+            if pertence(session):
+                tabelas = {getattr(obj, '__tablename__', '') for obj in session.new | session.dirty | session.deleted
+                           if obj not in session.dirty or session.is_modified(obj, include_collections=False)}
+                if tabelas:
+                    session.info.setdefault(chave, set()).update(tabelas)
 
         def executar(contexto):
             tabela = getattr(contexto.statement, 'table', None)
-            if ((contexto.is_update or contexto.is_delete) and pertence(contexto.session)
-                    and getattr(tabela, 'name', '') in TABELAS):
-                contexto.session.info[chave] = True
+            if (contexto.is_insert or contexto.is_update or contexto.is_delete) and pertence(contexto.session) and tabela is not None:
+                contexto.session.info.setdefault(chave, set()).add(tabela.name)
 
         def commit(session):
-            if session.info.pop(chave, False):
+            tabelas = session.info.pop(chave, set())
+            if tabelas & TABELAS_PRAZOS:
                 self.mudou.set()
+            if TABELA_ROTINAS in tabelas:
+                self.rotinas_mudaram.set()
 
         def rollback(session):
             session.info.pop(chave, None)
@@ -76,33 +82,43 @@ class AgendadorAvisos:
         return min(prazos) if prazos else None
 
     async def iniciar(self):
+        async with asyncio.TaskGroup() as grupo:
+            grupo.create_task(self._acompanhar(self.mudou, self._verificar_prazos))
+            grupo.create_task(self._acompanhar(self.rotinas_mudaram, self._verificar_rotinas))
+
+    async def _acompanhar(self, mudou, verificar):
         while True:
-            self.mudou.clear()
+            mudou.clear()
             try:
-                agora = datetime.now(timezone.utc)
-                proximo = await self.proximo_prazo(agora)
-                espera = 3600 if proximo is None else min(3600, max(0, proximo - agora.timestamp()))
-                rotina = await self.proximo_tick_rotina(agora)
-                if espera <= 0:
-                    for tipo, pacote in (('TICK_AGENDA', 'sistema.agenda'), ('TICK_TAREFAS', 'sistema.tarefas')):
-                        await kernel.publicar(EventoCanonico(categoria=CategoriaEvento.SISTEMA_COMANDO_INTERNO,
-                            origem=OrigemEvento.SISTEMA, pacote=pacote, payload={'tipo': tipo}))
-                    # Uma falha de entrega continua elegível para a próxima tentativa.
-                    espera = 30
-                if rotina is not None:
-                    if rotina <= 0:
-                        await kernel.publicar(EventoCanonico(categoria=CategoriaEvento.SISTEMA_COMANDO_INTERNO,
-                            origem=OrigemEvento.SISTEMA, pacote='sistema.relogio', payload={'tipo': 'TICK_ROTINA'}))
-                        self.ultimo_tick_rotina = agora.timestamp()
-                        rotina = 60
-                    espera = min(espera, rotina)
+                espera = await verificar(datetime.now(timezone.utc))
             except Exception as erro:
                 logger.warning('Não foi possível conferir o próximo aviso (%s).', type(erro).__name__)
                 espera = 300
             try:
-                await asyncio.wait_for(self.mudou.wait(), timeout=espera)
+                await asyncio.wait_for(mudou.wait(), timeout=espera)
             except TimeoutError:
                 pass
+
+    async def _verificar_prazos(self, agora):
+        proximo = await self.proximo_prazo(agora)
+        if proximo is None:
+            return 3600
+        espera = proximo - agora.timestamp()
+        if espera > 0:
+            return min(3600, espera)
+        for tipo, pacote in (('TICK_AGENDA', 'sistema.agenda'), ('TICK_TAREFAS', 'sistema.tarefas')):
+            await kernel.publicar(EventoCanonico(categoria=CategoriaEvento.SISTEMA_COMANDO_INTERNO,
+                origem=OrigemEvento.SISTEMA, pacote=pacote, payload={'tipo': tipo}))
+        return 30
+
+    async def _verificar_rotinas(self, agora):
+        rotina = await self.proximo_tick_rotina(agora)
+        if rotina is None or rotina > 0:
+            return min(rotina, CACHE_CATALOGO_SEGUNDOS) if rotina is not None else CACHE_CATALOGO_SEGUNDOS
+        await kernel.publicar(EventoCanonico(categoria=CategoriaEvento.SISTEMA_COMANDO_INTERNO,
+            origem=OrigemEvento.SISTEMA, pacote='sistema.relogio', payload={'tipo': 'TICK_ROTINA'}))
+        self.ultimo_tick_rotina = agora.timestamp()
+        return 60
 
     async def proximo_tick_rotina(self, agora):
         local = horario_local(agora)

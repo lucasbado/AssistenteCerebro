@@ -14,6 +14,8 @@ from banco.models import CatalogoRotinasDB
 from servicos.routine_paths import ACTIVE_PATH, DISCOVERED_PATH, REJECTED_PATH
 from servicos.contrato_rotinas import chave_nome, assinatura_rotina, validar_rotina
 
+CACHE_CATALOGO_SEGUNDOS = 360
+
 
 class CatalogoRotinas:
     def __init__(self, caminhos=None):
@@ -21,7 +23,7 @@ class CatalogoRotinas:
         self.caminhos = caminhos if caminhos is not None else {
             "ativas": ACTIVE_PATH, "descobertas": DISCOVERED_PATH, "rejeitadas": REJECTED_PATH}
         self._lock = asyncio.Lock()
-        self._leituras = {}
+        self._leitura = None
 
     def _importar(self):
         snapshot = json.loads(self.snapshot.read_text(encoding="utf-8")) if self.snapshot and self.snapshot.exists() else None
@@ -35,34 +37,52 @@ class CatalogoRotinas:
             dados[estado] = registros
         return dados
 
-    async def _transacao(self, alterar=None):
+    async def _transacao(self, alterar):
         async with self._lock:
-            for tentativa in range(2):
-                try:
-                    async with AsyncSessionLocal() as session, session.begin():
-                        registro = (await session.execute(select(CatalogoRotinasDB)
-                            .where(CatalogoRotinasDB.id == 1).with_for_update())).scalar_one_or_none()
-                        if registro is None:
-                            registro = CatalogoRotinasDB(id=1, versao=1, dados=self._importar())
-                            session.add(registro)
-                            await session.flush()
-                        dados = deepcopy(registro.dados)
-                        resultado = alterar(dados) if alterar else deepcopy(dados)
-                        if alterar:
-                            registro.dados = dados
-                            registro.versao += 1
-                    self._leituras.clear()
-                    return resultado
-                except IntegrityError:
-                    if tentativa:
-                        raise
+            return await self._gravar(alterar)
+
+    async def _gravar(self, alterar):
+        for tentativa in range(2):
+            try:
+                async with AsyncSessionLocal() as session, session.begin():
+                    registro = (await session.execute(select(CatalogoRotinasDB)
+                        .where(CatalogoRotinasDB.id == 1).with_for_update())).scalar_one_or_none()
+                    if registro is None:
+                        registro = CatalogoRotinasDB(id=1, versao=1, dados=self._importar())
+                        session.add(registro)
+                        await session.flush()
+                    dados = deepcopy(registro.dados)
+                    resultado = alterar(dados) if alterar else deepcopy(dados)
+                    if alterar and dados != registro.dados:
+                        registro.dados = dados
+                        registro.versao += 1
+                    versao = registro.versao
+                self._leitura = (AsyncSessionLocal, monotonic(), versao, deepcopy(dados))
+                return resultado
+            except IntegrityError:
+                if tentativa:
+                    raise
+
+    async def _ler(self, validade):
+        async with self._lock:
+            anterior = self._leitura
+            if anterior and anterior[0] is AsyncSessionLocal:
+                if monotonic() - anterior[1] < validade:
+                    return deepcopy(anterior[3])
+                async with AsyncSessionLocal() as session:
+                    versao = await session.scalar(select(CatalogoRotinasDB.versao).where(CatalogoRotinasDB.id == 1))
+                if versao == anterior[2]:
+                    self._leitura = (anterior[0], monotonic(), versao, anterior[3])
+                    return deepcopy(anterior[3])
+            async with AsyncSessionLocal() as session:
+                registro = await session.get(CatalogoRotinasDB, 1)
+                if registro is not None:
+                    self._leitura = (AsyncSessionLocal, monotonic(), registro.versao, registro.dados)
+                    return deepcopy(registro.dados)
+            return await self._gravar(None)
 
     async def listar(self, estado):
-        chave = (AsyncSessionLocal, estado)
-        anterior = self._leituras.get(chave)
-        if anterior and monotonic() - anterior[0] < 60:
-            return deepcopy(anterior[1])
-        catalogo = await self._transacao()
+        catalogo = await self._ler(CACHE_CATALOGO_SEGUNDOS)
         dados = catalogo[estado]
         if estado == "descobertas":
             # Catálogos antigos podem ter a mesma ação com nomes diferentes.
@@ -80,11 +100,10 @@ class CatalogoRotinas:
                 nomes.add(nome)
                 assinaturas.add(assinatura)
             dados = unicas
-        self._leituras[chave] = (monotonic(), deepcopy(dados))
         return dados
 
     async def existentes(self):
-        dados = await self._transacao()
+        dados = await self._ler(CACHE_CATALOGO_SEGUNDOS)
         return [r for estado in ("ativas", "descobertas", "rejeitadas") for r in dados[estado]]
 
     async def adicionar_sugestoes(self, novas):

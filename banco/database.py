@@ -31,6 +31,9 @@ def _criar_motor(url: str):
     if engine.dialect.name == "sqlite":
         from servicos.vector_store import registrar_hooks_conexao
         registrar_hooks_conexao(engine)
+    elif parsed.drivername == "postgresql+asyncpg":
+        from banco.telemetria import registrar_transferencia
+        registrar_transferencia(engine.sync_engine)
     return engine
 
 async_engine = _criar_motor(DATABASE_URL)
