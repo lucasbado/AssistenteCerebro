@@ -272,9 +272,10 @@ async def speak(
     voice: str | None = None,
     provider: str | None = None,
     rate: float | None = None,
-    pitch: float | None = None
+    pitch: float | None = None,
+    stream: bool = False
 ):
-    return await sintetizar(PedidoDeVoz(text=text, voice=voice, provider=provider, rate=rate, pitch=pitch))
+    return await sintetizar(PedidoDeVoz(text=text, voice=voice, provider=provider, rate=rate, pitch=pitch, stream=stream))
 
 
 @router.post("/speak")

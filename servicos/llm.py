@@ -60,7 +60,12 @@ class ServicoLLM:
                     restante = prazo - asyncio.get_running_loop().time()
                     if restante <= 0: break
                     limite = 15 if candidato is provider else 12 if candidato is getattr(self, 'cloudflare', None) else 45
-                    return await asyncio.wait_for(candidato.gerar(prompt, system, max_tokens=max_tokens), timeout=min(limite, restante))
+                    inicio = asyncio.get_running_loop().time()
+                    try:
+                        return await asyncio.wait_for(candidato.gerar(prompt, system, max_tokens=max_tokens), timeout=min(limite, restante))
+                    finally:
+                        logger.info("provedor=%s funcao=%s ms=%.1f", type(candidato).__name__, funcao,
+                                    (asyncio.get_running_loop().time() - inicio) * 1000)
                 except Exception as erro:
                     ultimo = erro
                     logger.warning('IA %s indisponível para %s (%s).', type(candidato).__name__, funcao, type(erro).__name__)

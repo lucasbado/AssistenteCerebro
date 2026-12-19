@@ -123,7 +123,9 @@ async def receber_evento(request: Request):
     
     evento_canonico = EventoCanonico(**{
         **evento_canonico.model_dump(),
-        "metadados": {**evento_canonico.metadados, "atencao": resultado_atencao.model_dump()},
+        "metadados": {**evento_canonico.metadados, "atencao": resultado_atencao.model_dump(),
+            "stream_chat": bool(evento.correlacao_id and evento.pacote == "com.example.assistentecell.chat"
+                                and request.headers.get("X-Ollie-Stream") == "1")},
     })
 
     # RASTREADOR: O EVENTO PASSOU!

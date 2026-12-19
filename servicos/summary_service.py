@@ -41,18 +41,13 @@ class SummaryService:
         Retorna (global_summary, session_summary) dentro do budget estrito de 300 tokens.
         """
         async with AsyncSessionLocal() as session:
-            # Global summary
-            stmt_g = select(SummaryDB).where(SummaryDB.user_id == user_id, SummaryDB.scope == "global")
-            res_g = await session.execute(stmt_g)
-            global_sum = res_g.scalar_one_or_none()
-            g_text = global_sum.text if global_sum else "Usuário ativo no ecossistema Ollie."
-
-            # Session summary
-            stmt_s = select(SummaryDB).where(SummaryDB.user_id == user_id, SummaryDB.scope == f"session:{session_id}")
-            res_s = await session.execute(stmt_s)
-            session_sum = res_s.scalar_one_or_none()
-            s_text = session_sum.text if session_sum else "Início da sessão atual."
-
+            scope = f"session:{session_id}"
+            stmt = select(SummaryDB.scope, SummaryDB.text).where(
+                SummaryDB.user_id == user_id, SummaryDB.scope.in_(("global", scope))
+            )
+            textos = dict((await session.execute(stmt)).all())
+            g_text = textos.get("global", "Usuário ativo no ecossistema Ollie.")
+            s_text = textos.get(scope, "Início da sessão atual.")
             return g_text[:300], s_text[:300]
 
 summary_service = SummaryService()

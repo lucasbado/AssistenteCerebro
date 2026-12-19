@@ -51,45 +51,11 @@ class AgenteRaciocinio:
             texto_u = str(evento.payload.get("texto", "")).lower()
             logger.info(f"🧠 [Raciocínio] Processando evento de {evento.pacote}...")
 
-            # 1. Recupera Contexto do Obsidian (Busca Seletiva)
-            conhecimento_atual = ""
-            saudacoes = ["oi", "olá", "ola", "bom dia", "boa tarde", "boa noite", "tudo bem", "opa"]
-            if len(texto_u) > 6 and not any(texto_u == s for s in saudacoes):
-                try: 
-                    # 💡 INJEÇÃO SELETIVA: Passa o texto do usuário para filtrar notas
-                    conhecimento_atual = obsidian_service.listar_conhecimento_essencial(texto_u)
-                except: pass
+            inicio = asyncio.get_running_loop().time()
+            resultado, habitos_contexto = await self._decidir(evento, texto_u)
+            logger.info("decisao evento=%s ms=%.1f", evento.id[:8],
+                        (asyncio.get_running_loop().time() - inicio) * 1000)
 
-            # 2. Busca de Padrões e Recorrências
-            habitos_contexto = await self._harvest_current_habits(evento)
-            habitos_str = "\n".join(habitos_contexto) if habitos_contexto else "Nenhum padrão detectado ainda."
-                
-            # 3. Gerenciamento de Memória de Trabalho
-            from servicos.memoria_trabalho import CHAVE_CHAT
-            chave_conversa = CHAVE_CHAT if evento.categoria == CategoriaEvento.SISTEMA_COMANDO_USUARIO else evento.metadados.get('chave_conversa', evento.pacote)
-            try:
-                historico = await self.memoria_trabalho.obter_contexto(chave_conversa) or []
-            except Exception as erro:
-                logger.warning('Histórico indisponível para este pedido (%s).', type(erro).__name__)
-                historico = []
-
-            # 4. Invocação da LLM (com Heurística Local Fast-Path)
-            heuristic_res = (self._tentar_heuristica_local(str(evento.payload.get('texto', '')))
-                             if evento.categoria == CategoriaEvento.SISTEMA_COMANDO_USUARIO else None)
-            if heuristic_res:
-                logger.info(f"⚡ [Heurística Local] Resolvido sem LLM: {heuristic_res}")
-                resultado = heuristic_res
-            else:
-                resultado = await self.llm.classificar_evento(
-                    categoria=evento.categoria.value,
-                    pacote=evento.pacote,
-                    payload=evento.payload,
-                    historico=historico,
-                    timestamp_dispositivo=evento.timestamp,
-                    knowledge=conhecimento_atual,
-                    habits=habitos_str,
-                    canal=evento.metadados.get('canal_origem', 'texto'),
-                )
 
             if evento.metadados.get('analises_notificacoes'):
                 from servicos.triagem_notificacoes import finalizar
@@ -338,6 +304,55 @@ class AgenteRaciocinio:
                 res = self._buscar_campo(item, campo)
                 if res: return res
         return None
+
+    async def _decidir(self, evento, texto_u):
+        from servicos.conversa import pedido_de_explicacao
+        from servicos.memoria_trabalho import CHAVE_CHAT
+
+        usuario = evento.categoria == CategoriaEvento.SISTEMA_COMANDO_USUARIO
+        if usuario:
+            local = self._tentar_heuristica_local(str(evento.payload.get("texto", "")))
+            if local:
+                return local, []
+
+        async def notas():
+            if len(texto_u) <= 6 or texto_u in {"bom dia", "boa tarde", "boa noite", "tudo bem"}:
+                return ""
+            try:
+                return await asyncio.to_thread(obsidian_service.listar_conhecimento_essencial, texto_u)
+            except Exception:
+                return ""
+
+        async def conversa():
+            chave = CHAVE_CHAT if usuario else evento.metadados.get("chave_conversa", evento.pacote)
+            try:
+                return await self.memoria_trabalho.obter_contexto(chave) or []
+            except Exception as erro:
+                logger.warning("Histórico indisponível (%s).", type(erro).__name__)
+                return []
+
+        async def habitos():
+            # A rota de explicação usa apenas histórico e notas.
+            if usuario and pedido_de_explicacao(evento.payload.get("texto")):
+                return []
+            return await self._harvest_current_habits(evento)
+
+        inicio = asyncio.get_running_loop().time()
+        conhecimento, historico, padroes = await asyncio.gather(notas(), conversa(), habitos())
+        logger.info("contexto evento=%s ms=%.1f", evento.id[:8],
+                    (asyncio.get_running_loop().time() - inicio) * 1000)
+        from servicos.fluxo_chat import destino
+        canal = destino.set(str(evento.correlacao_id) if usuario and evento.metadados.get("stream_chat") else None)
+        try:
+            resultado = await self.llm.classificar_evento(
+                categoria=evento.categoria.value, pacote=evento.pacote, payload=evento.payload,
+                historico=historico, timestamp_dispositivo=evento.timestamp, knowledge=conhecimento,
+                habits="\n".join(padroes) if padroes else "Nenhum padrão detectado ainda.",
+                canal=evento.metadados.get("canal_origem", "texto"),
+            )
+        finally:
+            destino.reset(canal)
+        return resultado, padroes
 
     async def _harvest_current_habits(self, evento: EventoCanonico) -> list[str]:
         habitos = []

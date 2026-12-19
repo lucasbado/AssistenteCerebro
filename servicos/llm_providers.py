@@ -77,7 +77,11 @@ class GroqProvider:
                 }
                 if escopo_ia.get()[0] == 'selecao_mensagens' and modelo in {'openai/gpt-oss-120b', 'openai/gpt-oss-20b'}:
                     parametros['reasoning_effort'] = 'low'
-                if modelo not in self._sem_json_object:
+                from servicos.fluxo_chat import destino, receber
+                stream_id = destino.get() if escopo_ia.get()[0] == 'conversa' else None
+                if stream_id:
+                    parametros["stream"] = True
+                elif modelo not in self._sem_json_object:
                     parametros["response_format"] = {"type": "json_object"}
                 try:
                     chat_completion = await self.client.chat.completions.create(**parametros)
@@ -89,8 +93,12 @@ class GroqProvider:
                     parametros.pop("response_format")
                     chat_completion = await self.client.chat.completions.create(**parametros)
 
-                content = chat_completion.choices[0].message.content
-                await self.consumo.concluir(reserva, getattr(chat_completion, 'usage', None))
+                if stream_id:
+                    content, usage = await receber(chat_completion, stream_id)
+                else:
+                    content = chat_completion.choices[0].message.content
+                    usage = getattr(chat_completion, 'usage', None)
+                await self.consumo.concluir(reserva, usage)
                 reserva = None
                 if content:
                     self.modelo_atual = modelo
